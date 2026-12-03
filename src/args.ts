@@ -51,6 +51,7 @@ export function parseArgs(argv: string[]): CliRequest {
   }
   if (command === "proxy") return parseProxyArgs(argv.slice(1));
   if (command === "install") return parseInstallArgs(argv.slice(1));
+  if (command === "update") return parseInstallArgs(["--upgrade", ...argv.slice(1)]);
   if (command === "again") {
     const parsed = parseOptions(argv.slice(1), false);
     assertNoExtraArgs(parsed.extraArgs, command);
