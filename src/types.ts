@@ -27,6 +27,16 @@ export type CliRequest =
       aliases?: Record<string, string>;
       inferenceUrl?: string;
       noAuth?: boolean;
+      e2ee?: boolean;
+      e2eeRootPubkey?: string;
+    }
+  | {
+      command: "proxy";
+      host: string;
+      port: number;
+      output: OutputMode;
+      inferenceUrl?: string;
+      e2eeRootPubkey?: string;
     }
   | {
       command: "feedback";
@@ -47,6 +57,8 @@ export type CliRequest =
       aliases?: Record<string, string>;
       inferenceUrl?: string;
       noAuth?: boolean;
+      e2ee?: boolean;
+      e2eeRootPubkey?: string;
     };
 
 export interface Preferences {

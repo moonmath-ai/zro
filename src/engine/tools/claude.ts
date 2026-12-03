@@ -15,7 +15,12 @@ export const claudeTool: ToolModule = {
   id: "claude",
   label: "Claude Code",
   async launch(ctx) {
-    const configDir = claudeConfigDir(ctx.homeDir, ctx.env);
+    // E2EE launches point at a per-launch loopback proxy. Their own subdir keeps a plain launch
+    // from redirecting an E2EE session's respawned workers to the gateway in plaintext (and the
+    // reverse); once the proxy is gone those workers fail closed on the dead port.
+    const configDir = ctx.e2ee
+      ? path.join(claudeConfigDir(ctx.homeDir, ctx.env), "e2ee")
+      : claudeConfigDir(ctx.homeDir, ctx.env);
     const mcpConfigPath = path.join(configDir, "mcp.json");
     const settingsPath = path.join(configDir, "settings.json");
     if (!ctx.models.some((model) => model.id === ctx.model)) {

@@ -205,3 +205,48 @@ describe("alternate inference endpoint arguments", () => {
       .toThrow("--inference-url needs a value");
   });
 });
+
+describe("E2EE arguments and proxy command", () => {
+  it("parses --e2ee and --e2ee-root-pubkey on tool launch and again", () => {
+    expect(parseArgs(["pi", "--e2ee", "--e2ee-root-pubkey", "root123"])).toMatchObject({
+      command: "launch",
+      tool: "pi",
+      e2ee: true,
+      e2eeRootPubkey: "root123",
+    });
+    expect(parseArgs(["again", "--e2ee", "--e2ee-root-pubkey=root456"])).toMatchObject({
+      command: "again",
+      e2ee: true,
+      e2eeRootPubkey: "root456",
+    });
+  });
+
+  it("parses proxy command options and rejects invalid ports or extra args", () => {
+    expect(parseArgs(["proxy"])).toEqual({
+      command: "proxy",
+      host: "127.0.0.1",
+      port: 8787,
+      output: "human",
+    });
+    expect(parseArgs([
+      "proxy",
+      "--host",
+      "127.0.0.1",
+      "-p",
+      "9999",
+      "--inference-url=https://gateway.example/v1",
+      "--e2ee-root-pubkey",
+      "root789",
+      "--json",
+    ])).toEqual({
+      command: "proxy",
+      host: "127.0.0.1",
+      port: 9999,
+      inferenceUrl: "https://gateway.example",
+      e2eeRootPubkey: "root789",
+      output: "json",
+    });
+    expect(() => parseArgs(["proxy", "--port", "70000"])).toThrow("Invalid port");
+    expect(() => parseArgs(["proxy", "extra"])).toThrow("Unexpected argument for proxy");
+  });
+});

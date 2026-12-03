@@ -117,6 +117,58 @@ ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example \
   ZRO_MCP_URL=https://gateway.example/mcp/zro zro claude
 ```
 
+### End-to-end encrypted prompts (beta)
+
+Your prompts and completions are encrypted on your machine and decrypted only on Zro's GPU
+nodes, so gateways and load balancers in between see ciphertext. A local proxy does the work:
+it encrypts each request with HPKE (RFC 9180) to the GPU fleet's key and decrypts the reply,
+streamed or not. Model names and token usage stay readable for routing and billing.
+
+The proxy fetches Zro's encryption keys from `/.well-known/zro-encryption-keys.json` and checks
+their signature against a root key built into zro. If the check fails, nothing is sent.
+Encryption works with the models the key list names; `zro proxy` prints them when it starts.
+
+**With an agent.** Add `--e2ee` (or set `ZRO_E2EE=1`) to any launch. zro starts the proxy on a
+free localhost port, points the agent at it, and stops it when the agent exits:
+
+```bash
+zro claude --e2ee
+zro codex --e2ee -m <model>
+```
+
+The agent is offered only the models in the key list, so model switches inside it stay
+encrypted. If the chosen model or an `--alias` model isn't in the list, zro says so and doesn't
+start the agent. Codex App isn't supported, because the desktop app outlives the launch; point
+it at `zro proxy` instead.
+
+**Standalone.** `zro proxy` runs the same proxy for any OpenAI- or Anthropic-compatible client,
+such as an app you ship or an agent zro doesn't launch:
+
+```bash
+zro proxy                    # http://127.0.0.1:8787
+zro proxy --port 9000 --json # print the URL, key ID and models as JSON
+```
+
+Then point the client at the proxy and send your Zro API key as usual. The proxy forwards
+`Authorization`, `x-api-key`, `anthropic-version` and `anthropic-beta` and keeps no key of its
+own.
+
+| Client | Base URL | Endpoints |
+| --- | --- | --- |
+| OpenAI SDKs and compatible | `http://127.0.0.1:8787/v1` | `/chat/completions`, `/responses` |
+| Anthropic SDKs and compatible | `http://127.0.0.1:8787` | `/v1/messages` |
+
+```bash
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer $ZRO_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"<model>","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+`GET /v1/models` and `GET /health` pass through unencrypted; other paths return 404. The proxy
+listens on `127.0.0.1` by default. Use `--host` only on a network you trust, since anyone who
+can reach it can send requests with their own key. `--inference-url` and `--e2ee-root-pubkey`
+(or `ZRO_E2EE_ROOT_PUBKEY`) point it at another deployment, for example staging.
+
 ---
 
 ## Supported coding agents

@@ -7,18 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0-beta.1] - 2026-12-03
+
 ### Added
 
 - **Single-executable releases.** Tagged releases now publish self-contained binaries alongside
   the npm package. The installer verifies each download's checksum before installing it, and
   `zro update` downloads, verifies, and atomically replaces a release binary. The npm
   distribution and its upgrade flow are unchanged.
+- **End-to-end encrypted prompts (beta).** `zro <agent> --e2ee` runs the agent through a local
+  proxy that encrypts each request's content for Zro's GPU nodes and decrypts the reply, so
+  gateways in between see only ciphertext. `zro proxy` runs the same proxy on its own for any
+  OpenAI or Anthropic client. The proxy checks Zro's published encryption keys against a root key
+  built into zro, and works with the models those keys list. Model names and token usage stay
+  readable for routing and billing.
 
 ### Fixed
 
 - Codex tool-output truncation now uses a 10,000-token budget instead of the model's full context
   window, preventing a single large tool result from overflowing long-context models before
   compaction can run.
+
+### Tooling
+
+- Prerelease tags (`vX.Y.Z-beta.N`) publish to npm's `next` tag and as GitHub prereleases, so
+  `npm install`, the installer and `zro update` keep getting the latest stable release.
 
 ## [0.4.3] - 2026-11-19
 
