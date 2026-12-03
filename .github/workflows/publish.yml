@@ -52,14 +52,17 @@ jobs:
         run: pnpm run build
 
       # npm publish (not pnpm) so releases use npm's OIDC trusted-publisher flow.
+      # Prereleases (x.y.z-beta.n) go to npm's `next` tag and a GitHub prerelease, so `latest`,
+      # install.sh and `zro update` keep serving the last stable release.
       - name: Publish to npm
-        run: npm publish --provenance
+        run: npm publish --provenance ${{ contains(env.version, '-') && '--tag next' || '' }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@fe965f7af51af5f2602596916f38a38df2e33de0 # v3.0.2
         with:
           tag_name: v${{ env.version }}
           name: v${{ env.version }}
+          prerelease: ${{ contains(env.version, '-') }}
           generate_release_notes: true
 
   # macos-13 was retired in December 2025; macos-15-intel is the x64 runner.

@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.5.0-rc.1] - 2026-12-03
+## [0.5.0-beta.1] - 2026-12-03
 
 ### Added
 
@@ -27,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Codex tool-output truncation now uses a 10,000-token budget instead of the model's full context
   window, preventing a single large tool result from overflowing long-context models before
   compaction can run.
+
+### Tooling
+
+- Prerelease tags (`vX.Y.Z-beta.N`) publish to npm's `next` tag and as GitHub prereleases, so
+  `npm install`, the installer and `zro update` keep getting the latest stable release.
 
 ## [0.4.3] - 2026-11-19
 
