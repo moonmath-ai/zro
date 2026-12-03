@@ -49,6 +49,7 @@ export function parseArgs(argv: string[]): CliRequest {
     assertNoExtraArgs(parsed.extraArgs, command);
     return { command: "models", output: parsed.output, ...endpointOptions(parsed) };
   }
+  if (command === "proxy") return parseProxyArgs(argv.slice(1));
   if (command === "install") return parseInstallArgs(argv.slice(1));
   if (command === "again") {
     const parsed = parseOptions(argv.slice(1), false);
@@ -59,6 +60,7 @@ export function parseArgs(argv: string[]): CliRequest {
       output: parsed.output,
       aliases: parsed.aliases,
       ...endpointOptions(parsed),
+      ...e2eeOptions(parsed),
     };
   }
   if (command === "feedback") {
@@ -87,6 +89,8 @@ interface ParsedOptions {
   apiKey?: string;
   inferenceUrl?: string;
   noAuth?: boolean;
+  e2ee?: boolean;
+  e2eeRootPubkey?: string;
   dryRun: boolean;
   install?: boolean;
   output: OutputMode;
@@ -149,6 +153,18 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
     }
     if (value === "--no-auth") {
       result.noAuth = true;
+      continue;
+    }
+    if (value === "--e2ee") {
+      result.e2ee = true;
+      continue;
+    }
+    if (value === "--e2ee-root-pubkey") {
+      result.e2eeRootPubkey = requiredValue(argv, ++index, value);
+      continue;
+    }
+    if (value.startsWith("--e2ee-root-pubkey=")) {
+      result.e2eeRootPubkey = value.slice("--e2ee-root-pubkey=".length);
       continue;
     }
     if (value === "--dry-run" || value === "-n") {
@@ -240,6 +256,83 @@ function endpointOptions(options: ParsedOptions): Pick<ParsedOptions, "inference
     ...(options.inferenceUrl ? { inferenceUrl: options.inferenceUrl } : {}),
     ...(options.noAuth ? { noAuth: true } : {}),
   };
+}
+
+function e2eeOptions(options: ParsedOptions): Pick<ParsedOptions, "e2ee" | "e2eeRootPubkey"> {
+  return {
+    ...(options.e2ee ? { e2ee: true } : {}),
+    ...(options.e2eeRootPubkey !== undefined ? { e2eeRootPubkey: options.e2eeRootPubkey } : {}),
+  };
+}
+
+function parseProxyArgs(argv: string[]): Extract<CliRequest, { command: "proxy" }> {
+  let host = "127.0.0.1";
+  let port = 8787;
+  let output: OutputMode = "human";
+  let inferenceUrl: string | undefined;
+  let e2eeRootPubkey: string | undefined;
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const value = argv[index];
+    if (value === "--host") {
+      host = requiredValue(argv, ++index, value);
+      continue;
+    }
+    if (value.startsWith("--host=")) {
+      host = value.slice("--host=".length);
+      continue;
+    }
+    if (value === "--port" || value === "-p") {
+      port = parsePort(requiredValue(argv, ++index, value));
+      continue;
+    }
+    if (value.startsWith("--port=")) {
+      port = parsePort(value.slice("--port=".length));
+      continue;
+    }
+    if (value === "--inference-url") {
+      inferenceUrl = normalizeInferenceRoot(requiredValue(argv, ++index, value), "--inference-url");
+      continue;
+    }
+    if (value.startsWith("--inference-url=")) {
+      inferenceUrl = normalizeInferenceRoot(
+        value.slice("--inference-url=".length),
+        "--inference-url",
+      );
+      continue;
+    }
+    if (value === "--e2ee-root-pubkey") {
+      e2eeRootPubkey = requiredValue(argv, ++index, value);
+      continue;
+    }
+    if (value.startsWith("--e2ee-root-pubkey=")) {
+      e2eeRootPubkey = value.slice("--e2ee-root-pubkey=".length);
+      continue;
+    }
+    if (value === "--json") {
+      output = "json";
+      continue;
+    }
+    throw new Error(`Unexpected argument for proxy: ${value}`);
+  }
+
+  return {
+    command: "proxy",
+    host,
+    port,
+    output,
+    ...(inferenceUrl ? { inferenceUrl } : {}),
+    ...(e2eeRootPubkey !== undefined ? { e2eeRootPubkey } : {}),
+  };
+}
+
+function parsePort(raw: string): number {
+  if (!/^\d+$/.test(raw)) throw new Error(`Invalid port "${raw}". Choose 0-65535.`);
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    throw new Error(`Invalid port "${raw}". Choose 0-65535.`);
+  }
+  return parsed;
 }
 
 function outputMode(argv: string[]): OutputMode {
