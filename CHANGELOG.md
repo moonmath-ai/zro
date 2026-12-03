@@ -5,6 +5,21 @@ Releases still mark tagged builds.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Single-executable releases.** Tagged releases now publish self-contained binaries alongside
+  the npm package. The installer verifies each download's checksum before installing it, and
+  `zro update` downloads, verifies, and atomically replaces a release binary. The npm
+  distribution and its upgrade flow are unchanged.
+
+### Fixed
+
+- Codex tool-output truncation now uses a 10,000-token budget instead of the model's full context
+  window, preventing a single large tool result from overflowing long-context models before
+  compaction can run.
+
 ## [0.4.3] - 2026-11-19
 
 ### Changed
