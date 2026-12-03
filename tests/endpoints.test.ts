@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeInferenceRoot, resolveInference } from "../src/endpoints.js";
+import {
+  isCustomInferenceRoot,
+  normalizeInferenceRoot,
+  resolveInference,
+  resolveMcpUrl,
+} from "../src/endpoints.js";
 
 describe("inference endpoints", () => {
   it("accepts a root or a URL ending in /v1 and drops trailing slashes", () => {
@@ -36,5 +41,40 @@ describe("inference endpoints", () => {
     expect(resolveInference({ ZRO_INFERENCE_URL: "https://env.example" }, undefined, true).root)
       .toBe("https://env.example");
     expect(resolveInference({}, "https://flag.example", true).root).toBe("https://flag.example");
+  });
+
+  it("identifies custom inference roots without mistaking ZRO_AUTH_URL overrides", () => {
+    expect(isCustomInferenceRoot(undefined, {})).toBe(false);
+    expect(isCustomInferenceRoot("https://zro.moonmath.ai", {})).toBe(false);
+    expect(isCustomInferenceRoot("https://gateway.example", {})).toBe(true);
+    expect(isCustomInferenceRoot("https://endpoint.example", {
+      ZRO_ENDPOINT_ROOT: "https://endpoint.example",
+    })).toBe(false);
+    expect(isCustomInferenceRoot("https://zro.moonmath.ai", {
+      ZRO_AUTH_URL: "https://auth.example",
+    })).toBe(false);
+    expect(isCustomInferenceRoot("https://gateway.example", {
+      ZRO_AUTH_URL: "https://auth.example",
+    })).toBe(true);
+  });
+
+  it("routes MCP to the inference override unless ZRO_MCP_URL is set", () => {
+    const flagInference = resolveInference({}, "https://gateway.example/v1");
+    expect(flagInference.isOverride).toBe(true);
+    expect(resolveMcpUrl({}, flagInference)).toBe("https://gateway.example/mcp/zro");
+
+    const envInference = resolveInference({ ZRO_INFERENCE_URL: "https://env.example/v1/" });
+    expect(envInference.isOverride).toBe(true);
+    expect(resolveMcpUrl({ ZRO_INFERENCE_URL: "https://env.example/v1/" }, envInference))
+      .toBe("https://env.example/mcp/zro");
+
+    expect(resolveMcpUrl({ ZRO_MCP_URL: "https://custom-mcp.example/mcp" }, flagInference))
+      .toBe("https://custom-mcp.example/mcp");
+
+    const authEnv = { ZRO_AUTH_URL: "https://auth.example" };
+    const defaultInference = resolveInference(authEnv);
+    expect(defaultInference.isOverride).toBe(false);
+    expect(resolveMcpUrl(authEnv, defaultInference)).toBe("https://auth.example/mcp/zro");
+    expect(resolveMcpUrl({})).toBe("https://zro.moonmath.ai/mcp/zro");
   });
 });

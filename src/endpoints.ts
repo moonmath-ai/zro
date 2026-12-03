@@ -3,6 +3,7 @@ import { DEFAULT_ENDPOINT_ROOT } from "./engine/constants.js";
 export interface ResolvedInference {
   root: string;
   baseUrl: string;
+  isOverride: boolean;
 }
 
 export function normalizeInferenceRoot(value: string, label = "inference URL"): string {
@@ -38,7 +39,7 @@ export function resolveInference(
   }
   const raw = explicit ?? env.ZRO_ENDPOINT_ROOT ?? DEFAULT_ENDPOINT_ROOT;
   const root = normalizeInferenceRoot(raw);
-  return { root, baseUrl: `${root}/v1` };
+  return { root, baseUrl: `${root}/v1`, isOverride: Boolean(explicit) };
 }
 
 export function resolveControlPlaneRoot(env: NodeJS.ProcessEnv): string {
@@ -48,8 +49,20 @@ export function resolveControlPlaneRoot(env: NodeJS.ProcessEnv): string {
   );
 }
 
-export function resolveMcpUrl(env: NodeJS.ProcessEnv): string {
-  return env.ZRO_MCP_URL || `${resolveControlPlaneRoot(env)}/mcp/zro`;
+export function isCustomInferenceRoot(
+  inferenceRoot: string | undefined,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (!inferenceRoot) return false;
+  const normalized = normalizeInferenceRoot(inferenceRoot);
+  const defaultRoot = normalizeInferenceRoot(env.ZRO_ENDPOINT_ROOT ?? DEFAULT_ENDPOINT_ROOT);
+  return normalized !== defaultRoot && normalized !== resolveControlPlaneRoot(env);
+}
+
+export function resolveMcpUrl(env: NodeJS.ProcessEnv, inference?: ResolvedInference): string {
+  if (env.ZRO_MCP_URL) return env.ZRO_MCP_URL;
+  const root = inference?.isOverride ? inference.root : resolveControlPlaneRoot(env);
+  return `${root}/mcp/zro`;
 }
 
 export function isNoAuth(requestValue: boolean | undefined, env: NodeJS.ProcessEnv): boolean {

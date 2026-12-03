@@ -89,8 +89,13 @@ ZRO_INFERENCE_URL=https://gateway.example zro codex
 ```
 
 Precedence is `--inference-url` > `ZRO_INFERENCE_URL` > `ZRO_ENDPOINT_ROOT` >
-`https://zro.moonmath.ai`. The override only changes inference traffic; login, the
-authenticated catalog, feedback, and MCP stay on `ZRO_AUTH_URL` / `ZRO_ENDPOINT_ROOT`.
+`https://zro.moonmath.ai`. With an authenticated API key (either a main Zro key or a
+dedicated-gateway key), `--inference-url` / `ZRO_INFERENCE_URL` loads public model
+metadata from `/api/cli/models/public` (without sending your key to the main control
+plane), intersects it with the gateway's authenticated `/v1/models` list, verifies the
+key against `<inference-url>/v1/models`, and routes MCP to `<inference-url>/mcp/zro`
+(unless `ZRO_MCP_URL` is set). Login and feedback stay on `ZRO_AUTH_URL` /
+`ZRO_ENDPOINT_ROOT`.
 
 For an inference endpoint with no authentication and no Zro account, add `--no-auth` or
 set `ZRO_NO_AUTH=1`. No-auth mode requires an explicit `--inference-url` or

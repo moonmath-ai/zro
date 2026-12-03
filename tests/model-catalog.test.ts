@@ -7,6 +7,7 @@ import {
   CatalogUnavailableError,
   loadModelCatalog,
   modelCatalogCachePath,
+  publicModelCatalogCachePath,
 } from "../src/model-catalog.js";
 
 const dynamicCatalog = {
@@ -118,5 +119,77 @@ describe("dynamic model catalog", () => {
     });
     await expect(attempt).rejects.toBeInstanceOf(CatalogUnavailableError);
     await expect(attempt).rejects.not.toThrow("zro login");
+  });
+
+  it("intersects public metadata with authenticated gateway models for a custom inference root", async () => {
+    const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-catalog-custom-"));
+    const env = {};
+    const calls: Array<{ url: string; authorization: string | null }> = [];
+    const multiCatalog = {
+      version: 1,
+      default: "future-model",
+      models: [
+        dynamicCatalog.models[0],
+        {
+          ...dynamicCatalog.models[0],
+          id: "dedicated-model",
+          displayName: "Dedicated Model",
+        },
+      ],
+    };
+
+    const catalog = await loadModelCatalog({
+      apiKey: "sk-gateway-key",
+      inferenceRoot: "https://gateway.example",
+      env,
+      homeDir,
+      fetch: async (input, init) => {
+        const url = String(input);
+        calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+        if (url === "https://zro.moonmath.ai/api/cli/models/public") {
+          return Response.json(multiCatalog);
+        }
+        if (url === "https://gateway.example/v1/models") {
+          return Response.json({ data: [{ id: "zro/dedicated-model" }] });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      },
+    });
+
+    expect(calls).toEqual([
+      { url: "https://zro.moonmath.ai/api/cli/models/public", authorization: null },
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-gateway-key" },
+    ]);
+    expect(catalog.default).toBe("dedicated-model");
+    expect(catalog.models.map((model) => model.id)).toEqual(["dedicated-model"]);
+    expect(JSON.parse(await fs.readFile(publicModelCatalogCachePath({ env, homeDir }), "utf8")))
+      .toEqual(multiCatalog);
+    await expect(fs.stat(modelCatalogCachePath({ env, homeDir })))
+      .rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("throws CatalogAuthenticationError when a custom inference gateway rejects the API key", async () => {
+    const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-catalog-custom-auth-"));
+    const cachePath = modelCatalogCachePath({ env: {}, homeDir });
+    await fs.mkdir(path.dirname(cachePath), { recursive: true });
+    await fs.writeFile(cachePath, JSON.stringify(dynamicCatalog));
+
+    await expect(loadModelCatalog({
+      apiKey: "sk-bad-gateway-key",
+      inferenceRoot: "https://gateway.example",
+      env: {},
+      homeDir,
+      fetch: async (input) => {
+        const url = String(input);
+        if (url === "https://zro.moonmath.ai/api/cli/models/public") {
+          return Response.json(dynamicCatalog);
+        }
+        if (url === "https://gateway.example/v1/models") {
+          return new Response(null, { status: 401 });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      },
+    })).rejects.toBeInstanceOf(CatalogAuthenticationError);
+    await expect(fs.stat(cachePath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

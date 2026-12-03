@@ -5,7 +5,7 @@ import {
   type ZroModality,
   type ZroModalities,
 } from "./engine/constants.js";
-import { resolveControlPlaneRoot } from "./endpoints.js";
+import { isCustomInferenceRoot, resolveControlPlaneRoot } from "./endpoints.js";
 
 export interface ModelCatalog {
   version: 1;
@@ -45,6 +45,12 @@ export class CatalogUnavailableError extends Error {
 
 export async function loadModelCatalog(options: CatalogOptions): Promise<LoadedModelCatalog> {
   if (options.noAuth) return loadPublicCatalog(options, options.inferenceRoot);
+  if (isCustomInferenceRoot(options.inferenceRoot, options.env)) {
+    if (!options.apiKey) {
+      throw new Error("Not logged in. Run zro login, set ZRO_API_KEY, or pass --no-auth.");
+    }
+    return loadPublicCatalog(options, options.inferenceRoot);
+  }
 
   let fetchFailure: unknown;
   if (options.apiKey) {
@@ -166,9 +172,18 @@ async function fetchPublicCatalog(options: CatalogOptions): Promise<ModelCatalog
 async function fetchActiveModelIds(options: CatalogOptions, inferenceRoot: string): Promise<Set<string>> {
   const fetcher = options.fetch ?? globalThis.fetch;
   const root = inferenceRoot.replace(/\/+$/, "");
+  const headers = !options.noAuth && options.apiKey
+    ? { Authorization: `Bearer ${options.apiKey}` }
+    : undefined;
   const response = await fetcher(`${root}/v1/models`, {
+    ...(headers ? { headers } : {}),
     signal: AbortSignal.timeout(5_000),
   });
+  if (!options.noAuth && (response.status === 401 || response.status === 403)) {
+    await response.body?.cancel().catch(() => {});
+    await invalidateModelCatalog(options).catch(() => {});
+    throw new CatalogAuthenticationError(response.status);
+  }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     throw new Error(`Inference gateway model list request failed with HTTP ${response.status}.`);

@@ -41,7 +41,14 @@ import {
   supportedE2eeModels,
 } from "./e2ee.js";
 import { startE2eeProxy, type RunningE2eeProxy } from "./e2ee-proxy.js";
-import { isNoAuth, resolveControlPlaneRoot, resolveInference, resolveMcpUrl } from "./endpoints.js";
+import {
+  isCustomInferenceRoot,
+  isNoAuth,
+  resolveControlPlaneRoot,
+  resolveInference,
+  resolveMcpUrl,
+  type ResolvedInference,
+} from "./endpoints.js";
 import { describeTool } from "./catalog.js";
 import { commandExists, ensureHarnessInstalled, install } from "./install.js";
 import { readPreferences, writePreferences } from "./preferences.js";
@@ -163,7 +170,7 @@ async function launch(
   let mcpUrl: string;
   try {
     inference = resolveInference(env, request.inferenceUrl, noAuth);
-    mcpUrl = noAuth ? env.ZRO_MCP_URL || "" : resolveMcpUrl(env);
+    mcpUrl = noAuth ? env.ZRO_MCP_URL || "" : resolveMcpUrl(env, inference);
   } catch (error) {
     io.stderr.write(`${messageOf(error)}\n`);
     return 1;
@@ -764,13 +771,24 @@ async function status(
     return 0;
   }
 
+  let inference: ResolvedInference;
+  try {
+    inference = resolveInference(env, request.inferenceUrl);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
+    return 1;
+  }
+  const customInference = isCustomInferenceRoot(inference.root, env);
+
   const stored = await readStoredApiKey({ homeDir: io.homeDir, env });
   const envKey = env[ZRO_ENV_KEY];
   const source = envKey ? "environment" : stored ? "stored" : "none";
   const credential = envKey ?? stored;
-  const accountResult = credential
-    ? await fetchAccountStatus(credential, io, env)
-    : { state: "not_connected" } as const;
+  const accountResult = !credential
+    ? { state: "not_connected" } as const
+    : customInference
+      ? await probeInferenceGatewayStatus(credential, io, inference.root)
+      : await fetchAccountStatus(credential, io, env);
   const connected = source !== "none" && accountResult.state !== "rejected";
   if (accountResult.state === "rejected") {
     await invalidateModelCatalog({ homeDir: io.homeDir, env }).catch(() => {});
@@ -780,6 +798,7 @@ async function status(
       connected,
       credentialSource: source,
       credentialPath: credentialFilePath({ homeDir: io.homeDir, env }),
+      ...(customInference ? { inferenceUrl: inference.root } : {}),
       accountStatus: accountResult.state,
       account: accountResult.state === "available" ? accountResult.account : null,
       lastSession: preferences.lastTool && preferences.lastModel
@@ -800,6 +819,9 @@ async function status(
     io.stdout.write(`    ${colors.muted("Run")} zro login --manual ${colors.muted("with a valid key")}\n`);
   } else {
     io.stdout.write(`  ${colors.good("◆")} ${colors.strong(source)} ${colors.muted(maskKey(credential!))}\n`);
+  }
+  if (customInference) {
+    io.stdout.write(`    ${colors.muted(inference.root)}\n`);
   }
 
   if (accountResult.state === "available") {
@@ -862,6 +884,27 @@ type AccountStatusResult =
   | { state: "available"; account: AccountStatus }
   | { state: "rejected" }
   | { state: "unavailable" };
+
+async function probeInferenceGatewayStatus(
+  apiKey: string,
+  io: RunIo,
+  inferenceRoot: string,
+): Promise<AccountStatusResult> {
+  const fetcher = io.fetch ?? globalThis.fetch;
+  try {
+    const response = await fetcher(`${inferenceRoot}/v1/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    await response.body?.cancel().catch(() => {});
+    if (response.status === 401 || response.status === 403) {
+      return { state: "rejected" };
+    }
+    return { state: "unavailable" };
+  } catch {
+    return { state: "unavailable" };
+  }
+}
 
 async function fetchAccountStatus(
   apiKey: string,
@@ -1014,14 +1057,12 @@ async function models(
 ): Promise<number> {
   const output = request.output;
   const noAuth = isNoAuth(request.noAuth, env);
-  let inferenceRoot: string | undefined;
-  if (noAuth) {
-    try {
-      inferenceRoot = resolveInference(env, request.inferenceUrl, true).root;
-    } catch (error) {
-      io.stderr.write(`${messageOf(error)}\n`);
-      return 1;
-    }
+  let inference: ResolvedInference;
+  try {
+    inference = resolveInference(env, request.inferenceUrl, noAuth);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
+    return 1;
   }
 
   let apiKey: string | undefined;
@@ -1038,7 +1079,7 @@ async function models(
     catalog = await loadModelCatalog({
       apiKey,
       noAuth,
-      inferenceRoot,
+      inferenceRoot: inference.root,
       env,
       homeDir: io.homeDir,
       fetch: io.fetch,
@@ -1058,11 +1099,17 @@ async function models(
       try {
         catalog = await loadModelCatalog({
           apiKey: connected.apiKey,
+          noAuth,
+          inferenceRoot: inference.root,
           env,
           homeDir: io.homeDir,
           fetch: io.fetch,
         });
       } catch (retryError) {
+        if (retryError instanceof CatalogAuthenticationError) {
+          io.stderr.write(`Authentication failed: ${retryError.message} Run zro login --manual with a valid API key.\n`);
+          return 1;
+        }
         io.stderr.write(`Could not load the Zro model catalog: ${messageOf(retryError)}\n`);
         return 1;
       }
