@@ -260,6 +260,12 @@ async function launch(
   const e2eeEnabled = request.e2ee === true || env.ZRO_E2EE === "1";
   let e2eeRootPubkey: string | undefined;
   let e2eePreviewInfo: { kid: string; upstream: string } | undefined;
+  let launchModels = catalog.models;
+  if (e2eeEnabled && request.tool === "codex-app") {
+    // The desktop app outlives this process, so it would keep a dead local proxy URL.
+    io.stderr.write("--e2ee is not supported for codex-app. Run `zro proxy` and point the app at it instead.\n");
+    return 1;
+  }
   if (e2eeEnabled) {
     try {
       e2eeRootPubkey = resolveE2eeRootPubkey(request.e2eeRootPubkey, env);
@@ -277,6 +283,9 @@ async function launch(
             return 1;
           }
         }
+        // Offer only encryptable models, so Claude's auto-filled tier aliases and in-agent model
+        // switches can't pick one the gateway rejects.
+        launchModels = catalog.models.filter((m) => supported.has(m.id.replace(/^zro\//, "")));
       }
       e2eePreviewInfo = { kid: activeKey.kid, upstream: inference.root };
     } catch (error) {
@@ -301,9 +310,10 @@ async function launch(
         inferenceBaseUrl: dryInference.baseUrl,
         mcpUrl,
         noAuth,
+        ...(e2eeEnabled ? { e2ee: true } : {}),
         env,
         model,
-        models: catalog.models,
+        models: launchModels,
         extraArgs: request.extraArgs,
         modelAliases,
         homeDir: io.homeDir,
@@ -356,9 +366,10 @@ async function launch(
         inferenceBaseUrl: activeInference.baseUrl,
         mcpUrl,
         noAuth,
+        ...(e2eeEnabled ? { e2ee: true } : {}),
         env,
         model,
-        models: catalog.models,
+        models: launchModels,
         extraArgs: request.extraArgs,
         modelAliases,
         homeDir: io.homeDir,
@@ -1197,7 +1208,7 @@ async function proxyCommand(
       (proxy.supportedModels.size > 0
         ? `  Models     ${Array.from(proxy.supportedModels).join(", ")}\n`
         : "") +
-      `\n${colors.muted("Point any OpenAI/Anthropic client at " + proxy.baseUrl + ". Press Ctrl-C to stop.")}\n`,
+      `\n${colors.muted(`Point OpenAI clients at ${proxy.baseUrl} and Anthropic clients at ${proxy.root}. Press Ctrl-C to stop.`)}\n`,
     );
   }
 

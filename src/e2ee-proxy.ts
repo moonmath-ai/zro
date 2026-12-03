@@ -14,6 +14,7 @@ import {
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MANIFEST_TTL_MS = 300_000;
+const STALE_RETRY_MS = 30_000;
 
 const POST_ENDPOINTS: Record<string, ZroEndpoint> = {
   "/v1/chat/completions": "chat_completions",
@@ -75,7 +76,22 @@ class ManifestCache {
     }
     if (!this.inflight) {
       this.inflight = (async () => {
-        const manifest = await fetchAndVerifyManifest(this.upstream, this.rootPubkey, this.fetcher);
+        let manifest: KeyManifest;
+        try {
+          manifest = await fetchAndVerifyManifest(this.upstream, this.rootPubkey, this.fetcher);
+        } catch (error) {
+          // A failed refresh keeps the last verified key while it is still in its validity window,
+          // so a gateway blip doesn't fail live requests. invalidate() clears it for a hard refetch.
+          const stale = this.cached;
+          if (!stale) throw error;
+          try {
+            selectActiveKey(stale.manifest);
+          } catch {
+            throw error;
+          }
+          stale.expiresAt = Date.now() + STALE_RETRY_MS;
+          return stale;
+        }
         const { kid, publicKey } = selectActiveKey(manifest);
         const supportedModels = supportedE2eeModels(manifest);
         const entry = {
@@ -239,12 +255,19 @@ async function handleRequest(
     headers["anthropic-version"] = "2023-06-01";
   }
 
+  // A client that disconnects (Esc in the agent, Ctrl-C) cancels the upstream generation too.
+  const abort = new AbortController();
+  res.on("close", () => {
+    if (!res.writableFinished) abort.abort();
+  });
+
   let upstreamResp: Response;
   try {
     upstreamResp = await fetcher(`${upstream}${rawUrl}`, {
       method: "POST",
       headers,
       body: JSON.stringify(outerRequest),
+      signal: abort.signal,
     });
   } catch (error) {
     sendJson(res, 502, {
@@ -262,9 +285,11 @@ async function handleRequest(
     if (extractErrorCode(errBuf) === "unknown_encryption_key_id") {
       cache.invalidate();
     }
+    const retryAfter = upstreamResp.headers.get("retry-after");
     res.writeHead(upstreamResp.status, {
       "Content-Type": ctype,
       "Content-Length": String(errBuf.length),
+      ...(retryAfter ? { "Retry-After": retryAfter } : {}),
     });
     res.end(errBuf);
     return;

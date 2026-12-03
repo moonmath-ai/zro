@@ -955,7 +955,36 @@ describe("built-in --e2ee launch integration", () => {
       spawn: fakeExitSpawn(() => { spawned = true; }),
     })).toBe(1);
     expect(await streamText(stderrBadModel)).toContain('Model "deepseek-v4.1-flash" does not support --e2ee');
+
+    const stderrCodexApp = new PassThrough();
+    expect(await run(["codex-app", "--e2ee", "-m", "glm-5.3", "--e2ee-root-pubkey", fix.rootPubB64], {
+      ...io(home, new PassThrough()),
+      stderr: stderrCodexApp,
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn(() => { spawned = true; }),
+    })).toBe(1);
+    expect(await streamText(stderrCodexApp)).toContain("--e2ee is not supported for codex-app");
     expect(spawned).toBe(false);
+  });
+
+  it("gives Claude Code under --e2ee only encryptable models, in its own config dir", async () => {
+    const fix = signedFixture(["glm-5.3", "glm-5.3-flash"]);
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-e2ee-claude-"));
+    const stdout = new PassThrough();
+    expect(await run(["claude", "--e2ee", "--e2ee-root-pubkey", fix.rootPubB64, "-m", "glm-5.3", "--json"], {
+      ...io(home, stdout),
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+    })).toBe(0);
+    const preview = await streamText(stdout);
+    expect(preview).toContain("glm-5.3-flash");
+    for (const unsupported of TIER_MODELS.map((m) => m.id).filter((id) => !id.startsWith("glm-5.3"))) {
+      expect(preview).not.toContain(unsupported);
+    }
+    expect(preview).toContain(path.join("zro", "claude", "e2ee", "settings.json"));
   });
 
   it("previews --e2ee --dry-run without leaking secrets and launches agents against the ephemeral localhost proxy while preserving mcpUrl", async () => {

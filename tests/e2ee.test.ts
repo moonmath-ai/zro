@@ -90,6 +90,38 @@ describe("zro-hpke-v1 cryptography", () => {
 });
 
 describe("built-in local E2EE HTTP proxy", () => {
+  it("keeps encrypting with the last verified key when a key refresh fails", async () => {
+    const fix = createSignedTestFixture();
+    let manifestUp = true;
+    const sentKids: string[] = [];
+    const proxy = await startE2eeProxy({
+      upstream: "https://gateway.example",
+      rootPubkey: fix.rootPubB64,
+      manifestTtlMs: 0,
+      fetch: async (input, init) => {
+        if (String(input).endsWith("/.well-known/zro-encryption-keys.json")) {
+          if (!manifestUp) throw new TypeError("fetch failed");
+          return Response.json(fix.manifest);
+        }
+        const outer = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
+        sentKids.push(outer.messages[0].content.split(":")[2]);
+        return Response.json({ error: { message: "rate limited" } }, { status: 429 });
+      },
+    });
+    try {
+      manifestUp = false;
+      const res = await fetch(`${proxy.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "glm-5.3", messages: [{ role: "user", content: "hi" }] }),
+      });
+      expect(res.status).toBe(429);
+      expect(sentKids).toEqual([fix.kid]);
+    } finally {
+      await proxy.close();
+    }
+  });
+
   it("encrypts requests and decrypts non-streaming & streaming responses across all 3 endpoints", async () => {
     const fix = createSignedTestFixture();
     const seenWireBodies: string[] = [];
