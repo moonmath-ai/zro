@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the npm package. The installer verifies each download's checksum before installing it, and
   `zro update` downloads, verifies, and atomically replaces a release binary. The npm
   distribution and its upgrade flow are unchanged.
+- **End-to-end encrypted prompts (beta).** `zro <agent> --e2ee` runs the agent through a local
+  proxy that encrypts each request's content for Zro's GPU nodes and decrypts the reply, so
+  gateways in between see only ciphertext. `zro proxy` runs the same proxy on its own for any
+  OpenAI or Anthropic client. The proxy checks Zro's published encryption keys against a root key
+  built into zro, and works with the models those keys list. Model names and token usage stay
+  readable for routing and billing.
 
 ### Fixed
 
