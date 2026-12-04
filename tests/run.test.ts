@@ -506,11 +506,11 @@ describe("zro experience", () => {
     expect(result.environment.ANTHROPIC_DEFAULT_SONNET_MODEL_NAME).toBe("Zro Legacy 512k");
     expect(result.environment.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe("legacy-1m");
     expect(result.environment.ANTHROPIC_CUSTOM_MODEL_OPTION_NAME).toBe("Zro Legacy 1M");
-    // The catalog fills only two slots; the unfilled ones must stay off the
-    // allowlist so Claude Code cannot surface built-in Anthropic rows for them.
+    // The catalog fills two slots and FABLE reuses the selection; the dropped
+    // HAIKU stays off the allowlist so Claude Code cannot surface its built-in row.
+    expect(result.environment.ANTHROPIC_DEFAULT_FABLE_MODEL).toBe("legacy-1m");
     const managed = JSON.parse(result.args[result.args.indexOf("--managed-settings") + 1]);
-    expect(managed.availableModels).toEqual(expect.arrayContaining(["opus", "sonnet"]));
-    expect(managed.availableModels).not.toContain("fable");
+    expect(managed.availableModels).toEqual(expect.arrayContaining(["opus", "sonnet", "fable"]));
     expect(managed.availableModels).not.toContain("haiku");
     expect(result.environment.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe("524288");
     // Output budget minimises over the same session set: 64k across the two
@@ -614,9 +614,10 @@ describe("zro experience", () => {
     expect(modelArg).toBe("glm-5.3");
     expect(result.environment.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe("glm-5.3");
     expect(result.environment.ANTHROPIC_CUSTOM_MODEL_OPTION_NAME).toBe("Zro GLM-5.2");
-    expect(result.environment.ANTHROPIC_DEFAULT_OPUS_MODEL).toBeUndefined();
+    // A one-model catalog seats every slot on the selection.
+    expect(result.environment.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe("glm-5.3");
     const managed = JSON.parse(result.args[result.args.indexOf("--managed-settings") + 1]);
-    expect(managed.availableModels).toEqual(["glm-5.3"]);
+    expect(managed.availableModels).toEqual(["glm-5.3", "opus", "sonnet", "fable", "haiku"]);
   });
 
   it("produces a JSON preview without exposing or writing the key", async () => {
@@ -985,6 +986,10 @@ describe("built-in --e2ee launch integration", () => {
       expect(preview).not.toContain(unsupported);
     }
     expect(JSON.parse(preview).args).toContain(path.join(home, ".cache", "zro", "claude", "e2ee", "settings.json"));
+    // Two encryptable models cannot fill four slots; the rest reuse the selection, so background
+    // calls never fall through to a built-in Anthropic model the gateway rejects.
+    const { environment } = JSON.parse(preview);
+    expect(environment.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(environment.ANTHROPIC_CUSTOM_MODEL_OPTION);
   });
 
   it("previews --e2ee --dry-run without leaking secrets and launches agents against the ephemeral localhost proxy while preserving mcpUrl", async () => {
