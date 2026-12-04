@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Background calls under `--e2ee`.** With only a few encryptable models, Claude Code's haiku
+  slot was left empty, so its background calls went to a built-in Anthropic model and the gateway
+  rejected them. Slots the catalog can't fill now reuse the selected model.
+
 ## [0.5.0-beta.2] - 2026-12-07
 
 ### Changed
