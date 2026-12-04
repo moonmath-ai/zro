@@ -119,14 +119,16 @@ ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example \
 
 ### End-to-end encrypted prompts (beta)
 
-Your prompts and completions are encrypted on your machine and decrypted only on Zro's GPU
-nodes, so gateways and load balancers in between see ciphertext. A local proxy does the work:
+Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
+are encrypted on the GPU nodes and decrypted only on your machine. Gateways and load balancers
+in between see ciphertext both ways. A local proxy does the work:
 it encrypts each request with HPKE (RFC 9180) to the GPU fleet's key and decrypts the reply,
 streamed or not. Model names and token usage stay readable for routing and billing.
 
 The proxy fetches Zro's encryption keys from `/.well-known/zro-encryption-keys.json` and checks
 their signature against a root key built into zro. If the check fails, nothing is sent.
 Encryption works with the models the key list names; `zro proxy` prints them when it starts.
+To write your own client instead, see [the wire protocol](docs/e2ee-protocol.md).
 
 **With an agent.** Add `--e2ee` (or set `ZRO_E2EE=1`) to any launch. zro starts the proxy on a
 free localhost port, points the agent at it, and stops it when the agent exits:
