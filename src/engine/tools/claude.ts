@@ -162,8 +162,10 @@ function resolveClaudeAliases(
   let cursor = 0;
   for (const slot of CLAUDE_MODEL_ALIAS_SLOTS) {
     if (dropped.has(slot) || mapping[slot]) continue;
-    if (cursor >= fillCandidates.length) break;
-    mapping[slot] = fillCandidates[cursor++].id;
+    // Once the catalog runs out (an --e2ee launch offers only the few encryptable models), reuse
+    // the selection: an empty slot sends Claude Code's background calls to a built-in Anthropic
+    // model the gateway rejects.
+    mapping[slot] = cursor < fillCandidates.length ? fillCandidates[cursor++].id : selectedModel;
   }
   // A slot is only seated when its model is representable in this catalog: the
   // env writer cannot emit a value for a model the catalog does not carry, and
