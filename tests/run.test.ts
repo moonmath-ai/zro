@@ -984,7 +984,7 @@ describe("built-in --e2ee launch integration", () => {
     for (const unsupported of TIER_MODELS.map((m) => m.id).filter((id) => !id.startsWith("glm-5.3"))) {
       expect(preview).not.toContain(unsupported);
     }
-    expect(preview).toContain(path.join("zro", "claude", "e2ee", "settings.json"));
+    expect(JSON.parse(preview).args).toContain(path.join(home, ".cache", "zro", "claude", "e2ee", "settings.json"));
   });
 
   it("previews --e2ee --dry-run without leaking secrets and launches agents against the ephemeral localhost proxy while preserving mcpUrl", async () => {
