@@ -17,6 +17,7 @@ export interface LaunchContext {
   e2ee?: boolean;
   env: NodeJS.ProcessEnv;
   model: string;
+  queue: string;
   models: readonly ZroModel[];
   extraArgs: string[];
   modelAliases?: Record<string, string>;

@@ -1,6 +1,5 @@
 import path from "node:path";
-import { PROVIDER_ID, ZRO_ENV_KEY, type ZroModel } from "../constants.js";
-import { readConfig } from "../files.js";
+import { PROVIDER_ID, ZRO_ENV_KEY, withZroQueueHeader, type ZroModel } from "../constants.js";import { readConfig } from "../files.js";
 import { yamlSerializer } from "../serializers.js";
 import type { ApiKeySource, ToolModule } from "../types.js";
 import { asPlainObject } from "./helpers.js";
@@ -18,11 +17,11 @@ export const hermesTool: ToolModule = {
       ctx.apiKeySource,
       ctx.models,
       ctx.model,
+      ctx.queue,
       ctx.inferenceBaseUrl,
       ctx.mcpUrl,
       ctx.noAuth,
-    );
-    return {
+    );    return {
       tool: "hermes",
       label: "Hermes",
       model: ctx.model,
@@ -51,10 +50,10 @@ function buildHermesConfig(
   apiKeySource: ApiKeySource,
   modelSpecs: readonly ZroModel[],
   selectedModel: string,
+  queue: string,
   baseUrl: string,
   mcpUrl: string,
-  noAuth: boolean,
-): Record<string, unknown> {
+  noAuth: boolean,): Record<string, unknown> {
   const next = { ...existing };
   const providers = Array.isArray(next.custom_providers) ? [...next.custom_providers] : [];
   const providerIndex = providers.findIndex((entry) => asPlainObject(entry)?.name === PROVIDER_ID);
@@ -121,10 +120,10 @@ function buildHermesConfig(
   const selectedSpec = modelSpecs.find((model) => model.id === selectedModel);
   next.model = {
     ...existingModelConfig,
-    default_headers: {
+    default_headers: withZroQueueHeader({
       ...(asPlainObject(existingModelConfig.default_headers) ?? {}),
-      "User-Agent": "hermes"
-    },
+      "User-Agent": "hermes",
+    }, queue),
     ...(selectedSpec ? { max_tokens: selectedSpec.maxOutputTokens } : {})
   };
   next.custom_providers = providers;

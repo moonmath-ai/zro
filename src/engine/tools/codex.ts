@@ -1,5 +1,5 @@
 import path from "node:path";
-import { BASE_URL, MCP_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, type ZroModel } from "../constants.js";
+import { BASE_URL, MCP_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, ZRO_QUEUE_HEADER, type ZroModel } from "../constants.js";
 import { jsonSerializer } from "../serializers.js";
 import type { ToolModule } from "../types.js";
 
@@ -26,10 +26,10 @@ export const codexTool: ToolModule = {
           contents: buildCodexConfig(ctx.model, {
             catalogPath,
             modelSpec: selectedModel,
+            queue: ctx.queue,
             baseUrl: ctx.inferenceBaseUrl,
             mcpUrl: ctx.mcpUrl,
-            noAuth: ctx.noAuth
-          })
+            noAuth: ctx.noAuth          })
         },
         {
           path: catalogPath,
@@ -97,11 +97,11 @@ export const codexAppTool: ToolModule = {
           path: path.join(codexHome, "config.toml"),
           contents: buildCodexConfig(ctx.model, {
             catalogPath,
+            queue: ctx.queue,
             baseUrl: ctx.inferenceBaseUrl,
             mcpUrl: ctx.mcpUrl,
             noAuth: ctx.noAuth
-          }),
-          persistent: true
+          }),          persistent: true
         },
         {
           path: codexAppCredentialFilePath(ctx.homeDir),
@@ -227,11 +227,12 @@ export function buildCodexConfig(
   options: {
     catalogPath?: string;
     modelSpec?: ZroModel;
+    queue?: string;
     baseUrl?: string;
     mcpUrl?: string;
     noAuth?: boolean;
-  } = {}
-): string {
+  } = {}): string {
+  const queue = options.queue ?? "normal";
   const config = [
     `model = ${tomlString(model)}`,
     `model_provider = ${tomlString(PROVIDER_ID)}`,
@@ -261,6 +262,9 @@ export function buildCodexConfig(
     `base_url = ${tomlString(options.baseUrl ?? BASE_URL)}`,
     `wire_api = "responses"`,
     `env_key = ${tomlString(ZRO_ENV_KEY)}`,
+    ...(queue === "normal"
+      ? []
+      : [`http_headers = { ${tomlString(ZRO_QUEUE_HEADER)} = ${tomlString(queue)} }`]),
     `supports_websockets = false`,
     ...(options.noAuth && !options.mcpUrl ? [] : [
       "",

@@ -3,9 +3,20 @@ export const ENDPOINT_ROOT = DEFAULT_ENDPOINT_ROOT;
 export const BASE_URL = `${DEFAULT_ENDPOINT_ROOT}/v1`;
 export const MCP_URL = `${DEFAULT_ENDPOINT_ROOT}/mcp/zro`;
 export const ZRO_ENV_KEY = "ZRO_API_KEY";
+export const ZRO_QUEUE_HEADER = "x-zro-queue";
 export const NO_AUTH_PLACEHOLDER_KEY = "zro-no-auth";
 export const PROVIDER_ID = "zro";
 export const PROVIDER_NAME = "Zro";
+
+export function withZroQueueHeader(
+  headers: Record<string, unknown>,
+  queue: string,
+): Record<string, unknown> {
+  const next = { ...headers };
+  delete next[ZRO_QUEUE_HEADER];
+  if (queue !== "normal") next[ZRO_QUEUE_HEADER] = queue;
+  return next;
+}
 
 export interface ZroReasoningLevel {
   id: string;

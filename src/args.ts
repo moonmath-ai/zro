@@ -59,6 +59,7 @@ export function parseArgs(argv: string[]): CliRequest {
       command: "again",
       dryRun: parsed.dryRun,
       output: parsed.output,
+      queue: parsed.queue,
       aliases: parsed.aliases,
       ...endpointOptions(parsed),
       ...e2eeOptions(parsed),
@@ -87,6 +88,7 @@ export function parseArgs(argv: string[]): CliRequest {
 
 interface ParsedOptions {
   model?: string;
+  queue?: string;
   apiKey?: string;
   inferenceUrl?: string;
   noAuth?: boolean;
@@ -123,6 +125,14 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
     }
     if (value.startsWith("--model=")) {
       result.model = value.slice("--model=".length);
+      continue;
+    }
+    if (value === "--queue" || value === "-q") {
+      result.queue = queueName(requiredValue(argv, ++index, value));
+      continue;
+    }
+    if (value.startsWith("--queue=")) {
+      result.queue = queueName(value.slice("--queue=".length));
       continue;
     }
     if (value === "--alias") {
@@ -250,6 +260,14 @@ function requiredValue(argv: string[], index: number, option: string): string {
   const value = argv[index];
   if (!value || value === "--") throw new Error(`${option} needs a value.`);
   return value;
+}
+
+function queueName(value: string): string {
+  const normalized = value.toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(normalized)) {
+    throw new Error("--queue expects 1-64 letters, numbers, underscores, or hyphens.");
+  }
+  return normalized;
 }
 
 function endpointOptions(options: ParsedOptions): Pick<ParsedOptions, "inferenceUrl" | "noAuth"> {

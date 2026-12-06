@@ -6,6 +6,7 @@ import {
   PROVIDER_ID,
   PROVIDER_NAME,
   ZRO_ENV_KEY,
+  withZroQueueHeader,
   type ZroModel,
 } from "../constants.js";
 import { json5Serializer, jsonSerializer } from "../serializers.js";
@@ -101,8 +102,7 @@ export const kiloTool: ToolModule = {
     const userKiloRoot = path.join(userConfigHome, "kilo");
     const existing = await readKiloConfig(userKiloRoot);
     const safeConfig = sanitizeKiloConfig(existing);
-    const overlay = buildKiloConfigOverlay(ctx.model, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl, ctx.noAuth);
-    const userFiles = await collectSafeUserAssets(userKiloRoot, kiloConfigRoot);
+    const overlay = buildKiloConfigOverlay(ctx.model, ctx.models, ctx.queue, ctx.inferenceBaseUrl, ctx.mcpUrl, ctx.noAuth);    const userFiles = await collectSafeUserAssets(userKiloRoot, kiloConfigRoot);
 
     return {
       tool: "kilo",
@@ -149,10 +149,10 @@ export const kiloTool: ToolModule = {
 export function buildKiloConfigOverlay(
   model: string,
   modelSpecs: readonly ZroModel[],
+  queue = "normal",
   baseUrl = BASE_URL,
   mcpUrl = MCP_URL,
-  noAuth = false,
-): Record<string, unknown> {
+  noAuth = false,): Record<string, unknown> {
   const models = Object.fromEntries(modelSpecs.map((spec) => [
     spec.id,
     {
@@ -180,6 +180,7 @@ export function buildKiloConfigOverlay(
         options: {
           baseURL: baseUrl,
           apiKey: `{env:${ZRO_ENV_KEY}}`,
+          headers: withZroQueueHeader({}, queue),
         },
         models,
       },

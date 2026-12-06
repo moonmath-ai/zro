@@ -1,8 +1,7 @@
 import path from "node:path";
-import { BASE_URL, MCP_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, supportsAttachments, type ZroModel } from "../constants.js";
-import { jsonSerializer } from "../serializers.js";
-import type { ToolModule } from "../types.js";
-import { asPlainObject, objectAt } from "./helpers.js";
+import { BASE_URL, MCP_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, withZroQueueHeader, supportsAttachments, type ZroModel } from "../constants.js";
+import { json5Serializer, jsonSerializer } from "../serializers.js";
+import type { LaunchFile, ToolModule } from "../types.js";import { asPlainObject, objectAt } from "./helpers.js";
 import { collectUserConfigFiles, readOpenCodeConfig } from "./opencode-shared.js";
 
 export const opencodeTool: ToolModule = {
@@ -15,12 +14,11 @@ export const opencodeTool: ToolModule = {
     const userConfigRoot = ctx.env.XDG_CONFIG_HOME ?? path.join(ctx.homeDir, ".config");
     const userOpencodeRoot = path.join(userConfigRoot, "opencode");
     const existing = await readOpenCodeConfig(userOpencodeRoot);
-    const nextConfig = buildOpenCodeConfig(existing, ctx.apiKey, ctx.models, true, {
+    const nextConfig = buildOpenCodeConfig(existing, ctx.apiKey, ctx.models, true, ctx.queue, {
       baseUrl: ctx.inferenceBaseUrl,
       mcpUrl: ctx.mcpUrl,
       noAuth: ctx.noAuth,
-    });
-    nextConfig.model = `${PROVIDER_ID}/${ctx.model}`;
+    });    nextConfig.model = `${PROVIDER_ID}/${ctx.model}`;
     const userFiles = await collectUserConfigFiles(userOpencodeRoot, opencodeRoot);
 
     return {
@@ -48,6 +46,7 @@ export function buildOpenCodeConfig(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   useEnvReference = false,
+  queue = "normal",
   endpoints: { baseUrl?: string; mcpUrl?: string; noAuth?: boolean } = {},
 ): Record<string, unknown> {
   const next = { ...existing };
@@ -61,7 +60,8 @@ export function buildOpenCodeConfig(
     apiKey,
     modelSpecs,
     useEnvReference,
-    endpoints.baseUrl
+    queue,
+    endpoints.baseUrl ?? BASE_URL
   );
   if (endpoints.noAuth && !endpoints.mcpUrl) {
     const mcp = asPlainObject(next.mcp);
@@ -84,6 +84,7 @@ function openAiCompatibleProvider(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   useEnvReference = false,
+  queue = "normal",
   baseUrl = BASE_URL,
 ): Record<string, unknown> {
   const existingProvider = asPlainObject(existing) ?? {};
@@ -119,8 +120,10 @@ function openAiCompatibleProvider(
     options: {
       ...existingOptions,
       baseURL: baseUrl,
-      apiKey: useEnvReference ? `{env:${ZRO_ENV_KEY}}` : apiKey
-    },
+      apiKey: useEnvReference ? `{env:${ZRO_ENV_KEY}}` : apiKey,
+      headers: withZroQueueHeader({
+        ...(asPlainObject(existingOptions.headers) ?? {}),
+      }, queue),    },
     models
   };
 }

@@ -5,6 +5,7 @@ import {
   BASE_URL,
   PROVIDER_ID,
   ZRO_ENV_KEY,
+  withZroQueueHeader,
   type ZroModel,
 } from "../constants.js";
 import { json5Serializer, jsonSerializer, yamlSerializer } from "../serializers.js";
@@ -139,8 +140,7 @@ export const ompTool: ToolModule = {
         },
         {
           path: path.join(agentDir, "models.yml"),
-          contents: yamlSerializer.stringify(buildOmpModelsConfig(ctx.models, ctx.inferenceBaseUrl)),
-        },
+          contents: yamlSerializer.stringify(buildOmpModelsConfig(ctx.models, ctx.queue, ctx.inferenceBaseUrl)),        },
         ...(ctx.noAuth && !ctx.mcpUrl ? [] : [{
           path: path.join(agentDir, "mcp.json"),
           contents: jsonSerializer.stringify(buildOmpMcpConfig(ctx.mcpUrl, ctx.noAuth)),
@@ -183,14 +183,15 @@ export function buildOmpConfigOverlay(
 
 export function buildOmpModelsConfig(
   modelSpecs: readonly ZroModel[],
-  baseUrl = BASE_URL,
-): Record<string, unknown> {
+  queue = "normal",
+  baseUrl = BASE_URL,): Record<string, unknown> {
   return {
     providers: {
       [PROVIDER_ID]: {
         baseUrl: baseUrl,
         apiKey: ZRO_ENV_KEY,
         api: "openai-completions",
+        headers: withZroQueueHeader({}, queue),
         compat: {
           supportsDeveloperRole: false,
           supportsReasoningEffort: true,

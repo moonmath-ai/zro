@@ -24,6 +24,7 @@ export type CliRequest =
       command: "again";
       dryRun: boolean;
       output: OutputMode;
+      queue?: string;
       aliases?: Record<string, string>;
       inferenceUrl?: string;
       noAuth?: boolean;
@@ -49,6 +50,7 @@ export type CliRequest =
       command: "launch";
       tool: ToolId;
       model?: string;
+      queue?: string;
       apiKey?: string;
       dryRun: boolean;
       install?: boolean;
@@ -64,6 +66,7 @@ export type CliRequest =
 export interface Preferences {
   lastTool?: ToolId;
   lastModel?: string;
+  lastQueue?: string;
   updatedAt?: string;
 }
 
