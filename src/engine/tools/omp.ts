@@ -3,7 +3,6 @@ import type { Dirent, Stats } from "node:fs";
 import path from "node:path";
 import {
   BASE_URL,
-  MCP_URL,
   PROVIDER_ID,
   ZRO_ENV_KEY,
   withZroQueueHeader,
@@ -127,7 +126,7 @@ export const ompTool: ToolModule = {
         OTEL_EXPORTER_OTLP_HEADERS: "",
         DO_NOT_TRACK: "1",
         NO_UPDATE_NOTIFIER: "1",
-        [OMP_MCP_AUTH_ENV_KEY]: `Bearer ${ctx.apiKey}`,
+        ...(ctx.noAuth ? {} : { [OMP_MCP_AUTH_ENV_KEY]: `Bearer ${ctx.apiKey}` }),
         [ZRO_ENV_KEY]: ctx.apiKey,
       },
       files: [
@@ -141,12 +140,11 @@ export const ompTool: ToolModule = {
         },
         {
           path: path.join(agentDir, "models.yml"),
-          contents: yamlSerializer.stringify(buildOmpModelsConfig(ctx.models, ctx.queue)),
-        },
-        {
+          contents: yamlSerializer.stringify(buildOmpModelsConfig(ctx.models, ctx.queue, ctx.inferenceBaseUrl)),        },
+        ...(ctx.noAuth && !ctx.mcpUrl ? [] : [{
           path: path.join(agentDir, "mcp.json"),
-          contents: jsonSerializer.stringify(buildOmpMcpConfig()),
-        },
+          contents: jsonSerializer.stringify(buildOmpMcpConfig(ctx.mcpUrl, ctx.noAuth)),
+        }]),
         ...userFiles,
       ],
       message: "Launch Oh My Pi with Zro",
@@ -186,11 +184,11 @@ export function buildOmpConfigOverlay(
 export function buildOmpModelsConfig(
   modelSpecs: readonly ZroModel[],
   queue = "normal",
-): Record<string, unknown> {
+  baseUrl = BASE_URL,): Record<string, unknown> {
   return {
     providers: {
       [PROVIDER_ID]: {
-        baseUrl: BASE_URL,
+        baseUrl: baseUrl,
         apiKey: ZRO_ENV_KEY,
         api: "openai-completions",
         headers: withZroQueueHeader({}, queue),
@@ -271,14 +269,14 @@ function ompThinkingLevel(level: ZroModel["reasoning"]["levels"][number]): strin
   return OMP_THINKING_LEVELS.has(level.id) ? level.id : level.piLevel;
 }
 
-function buildOmpMcpConfig(): Record<string, unknown> {
+function buildOmpMcpConfig(mcpUrl: string, noAuth: boolean): Record<string, unknown> {
   return {
     $schema: OMP_MCP_SCHEMA,
     mcpServers: {
       [PROVIDER_ID]: {
         type: "http",
-        url: MCP_URL,
-        headers: { Authorization: OMP_MCP_AUTH_ENV_KEY },
+        url: mcpUrl,
+        ...(noAuth ? {} : { headers: { Authorization: OMP_MCP_AUTH_ENV_KEY } }),
         enabled: true,
       },
     },

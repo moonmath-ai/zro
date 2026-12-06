@@ -17,8 +17,8 @@ export type CliRequest =
       output: OutputMode;
     }
   | { command: "logout"; output: OutputMode }
-  | { command: "status"; output: OutputMode }
-  | { command: "models"; output: OutputMode }
+  | { command: "status"; output: OutputMode; inferenceUrl?: string; noAuth?: boolean }
+  | { command: "models"; output: OutputMode; inferenceUrl?: string; noAuth?: boolean }
   | { command: "install"; tool?: string; upgrade: boolean; version?: string }
   | {
       command: "again";
@@ -26,8 +26,26 @@ export type CliRequest =
       output: OutputMode;
       queue?: string;
       aliases?: Record<string, string>;
+      inferenceUrl?: string;
+      noAuth?: boolean;
+      e2ee?: boolean;
+      e2eeRootPubkey?: string;
     }
-  | { command: "feedback"; message?: string; output: OutputMode }
+  | {
+      command: "proxy";
+      host: string;
+      port: number;
+      output: OutputMode;
+      inferenceUrl?: string;
+      e2eeRootPubkey?: string;
+    }
+  | {
+      command: "feedback";
+      message?: string;
+      output: OutputMode;
+      inferenceUrl?: string;
+      noAuth?: boolean;
+    }
   | {
       command: "launch";
       tool: ToolId;
@@ -39,6 +57,10 @@ export type CliRequest =
       output: OutputMode;
       extraArgs: string[];
       aliases?: Record<string, string>;
+      inferenceUrl?: string;
+      noAuth?: boolean;
+      e2ee?: boolean;
+      e2eeRootPubkey?: string;
     };
 
 export interface Preferences {
@@ -58,6 +80,7 @@ export interface RunIo {
   spawn?: SpawnProcess;
   platform?: NodeJS.Platform;
   version?: string;
+  execPath?: string;
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   openBrowser?: (url: string) => Promise<boolean>;
   sleep?: (milliseconds: number) => Promise<void>;

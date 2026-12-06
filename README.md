@@ -54,8 +54,9 @@ zro status                # connection, installed tools, last session, usage
 
 - **Requirements:** Node.js 22 or later on macOS, Linux, or Windows.
 - **Install:** `npm install --global @moonmath-ai/zro` (also `pnpm add --global @moonmath-ai/zro`).
-- **Upgrade:** `zro install --upgrade` (upgrade zro); `zro install <tool> --upgrade`
-  or `zro install claude@2.1.105` / `zro install claude --version 2.1.105` for an agent.
+- **Upgrade:** `zro update` or `zro install --upgrade`
+  `zro install <tool> --upgrade` or `zro install claude@2.1.105` /
+  `zro install claude --version 2.1.105` for an agent.
 - **Agent-assisted setup:** [SETUP_PROMPT.md](SETUP_PROMPT.md) has copy-paste prompts for end-user
   installs and local development checkouts.
 
@@ -76,6 +77,100 @@ zro logout                   # remove the stored login
   Codex App keeps its own copy under `~/.config/zro/codex-app/.env`; `zro logout` removes both.
 - The credential is verified against the inference API before any launch.
 
+### Alternate inference URL and no-auth mode
+
+Point inference at another OpenAI-compatible gateway with `--inference-url` or
+`ZRO_INFERENCE_URL`. A root URL or one ending in `/v1` both work; trailing slashes are
+normalized.
+
+```bash
+zro claude --inference-url https://gateway.example
+ZRO_INFERENCE_URL=https://gateway.example zro codex
+```
+
+Precedence is `--inference-url` > `ZRO_INFERENCE_URL` > `ZRO_ENDPOINT_ROOT` >
+`https://zro.moonmath.ai`. The override only changes inference traffic; login, the
+authenticated catalog, feedback, and MCP stay on `ZRO_AUTH_URL` / `ZRO_ENDPOINT_ROOT`.
+
+For an inference endpoint with no authentication and no Zro account, add `--no-auth` or
+set `ZRO_NO_AUTH=1`. No-auth mode requires an explicit `--inference-url` or
+`ZRO_INFERENCE_URL`.
+
+```bash
+zro claude --no-auth --inference-url https://gateway.example
+zro models --no-auth --inference-url https://gateway.example
+ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example zro status
+```
+
+In no-auth mode the CLI skips login and API-key checks, sends no `Authorization`
+headers, and uses a fixed non-secret placeholder key only where an agent requires a
+non-empty value. Public model metadata comes from the main webapp
+(`/api/cli/models/public`) and is intersected with the gateway's live `/v1/models`
+list, so `zro models` only shows models the gateway can serve. That metadata is cached
+separately at `~/.cache/zro/model-catalog-public.json`. The Zro MCP server is omitted
+from every agent config unless `ZRO_MCP_URL` points at one that also needs no
+authentication, such as a dedicated gateway's `/mcp/zro`; it is then configured
+without credentials. `zro feedback` is unavailable in this mode.
+
+```bash
+ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example \
+  ZRO_MCP_URL=https://gateway.example/mcp/zro zro claude
+```
+
+### End-to-end encrypted prompts (beta)
+
+Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
+are encrypted on the GPU nodes and decrypted only on your machine. Gateways and load balancers
+in between see ciphertext both ways. A local proxy does the work:
+it encrypts each request with HPKE (RFC 9180) to the GPU fleet's key and decrypts the reply,
+streamed or not. Model names and token usage stay readable for routing and billing.
+
+The proxy fetches Zro's encryption keys from `/.well-known/zro-encryption-keys.json` and checks
+their signature against a root key built into zro. If the check fails, nothing is sent.
+Encryption works with the models the key list names; `zro proxy` prints them when it starts.
+To write your own client instead, see [the wire protocol](docs/e2ee-protocol.md).
+
+**With an agent.** Add `--e2ee` (or set `ZRO_E2EE=1`) to any launch. zro starts the proxy on a
+free localhost port, points the agent at it, and stops it when the agent exits:
+
+```bash
+zro claude --e2ee
+zro codex --e2ee -m <model>
+```
+
+The agent is offered only the models in the key list, so model switches inside it stay
+encrypted. If the chosen model or an `--alias` model isn't in the list, zro says so and doesn't
+start the agent. Codex App isn't supported, because the desktop app outlives the launch; point
+it at `zro proxy` instead.
+
+**Standalone.** `zro proxy` runs the same proxy for any OpenAI- or Anthropic-compatible client,
+such as an app you ship or an agent zro doesn't launch:
+
+```bash
+zro proxy                    # http://127.0.0.1:8787
+zro proxy --port 9000 --json # print the URL, key ID and models as JSON
+```
+
+Then point the client at the proxy and send your Zro API key as usual. The proxy forwards
+`Authorization`, `x-api-key`, `anthropic-version` and `anthropic-beta` and keeps no key of its
+own.
+
+| Client | Base URL | Endpoints |
+| --- | --- | --- |
+| OpenAI SDKs and compatible | `http://127.0.0.1:8787/v1` | `/chat/completions`, `/responses` |
+| Anthropic SDKs and compatible | `http://127.0.0.1:8787` | `/v1/messages` |
+
+```bash
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer $ZRO_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"<model>","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+`GET /v1/models` and `GET /health` pass through unencrypted; other paths return 404. The proxy
+listens on `127.0.0.1` by default. Use `--host` only on a network you trust, since anyone who
+can reach it can send requests with their own key. `--inference-url` and `--e2ee-root-pubkey`
+(or `ZRO_E2EE_ROOT_PUBKEY`) point it at another deployment, for example staging.
+
 ---
 
 ## Supported coding agents
@@ -88,6 +183,7 @@ zro logout                   # remove the stored login
 | [Kilo Code](https://kilocode.ai/) | `zro install kilo` | Kilo's terminal coding agent |
 | [Oh My Pi](https://ohmy.ai) | `zro install omp` | Power-user terminal agent |
 | [OpenCode](https://opencode.ai) | `zro install opencode` | Open-source coding agent |
+| [OpenCode 2](https://opencode.ai) | `zro install opencode2` | OpenCode 2.0 client/server agent |
 | [Grok Build](https://x.ai) | `zro install grok` | xAI's coding agent |
 | [Hermes](https://hermes-agent.nousresearch.com) | `zro install hermes` | Nous Research's agent |
 | [OpenClaw](https://github.com/openclaw/openclaw) | `zro install openclaw` | Personal AI assistant |
@@ -117,6 +213,8 @@ zro install claude@2.1.105  # pin an agent version
 zro feedback                # send feedback to the Zro team
 zro claude --dry-run        # secret-safe session preview
 zro codex --json            # machine-readable preview
+zro claude --no-auth --inference-url https://gateway.example
+                            # launch against a no-auth inference endpoint
 ```
 
 ---

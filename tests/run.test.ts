@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { constants, publicEncrypt } from "node:crypto";
+import { constants, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -7,6 +7,14 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_MODEL_ALIAS_SLOTS, claudeTool } from "../src/engine/tools/claude.js";
+import { ENDPOINT_ROOT } from "../src/engine/constants.js";
+import {
+  MANIFEST_ALG,
+  b64uEncode,
+  keyFingerprint,
+  signManifest,
+  x25519PublicFromPrivate,
+} from "../src/e2ee.js";
 import { TEST_CATALOG_RESPONSE, TIER_MODELS } from "./fixtures.js";
 import type { SpawnOptions, SpawnProcess } from "../src/engine/types.js";
 import { run } from "../src/run.js";
@@ -272,6 +280,10 @@ describe("zro experience", () => {
     const plan = await claudeTool.launch({
       apiKey: "sk-boundary-secret",
       apiKeySource: "env",
+      inferenceRoot: "https://zro.moonmath.ai",
+      inferenceBaseUrl: "https://zro.moonmath.ai/v1",
+      mcpUrl: "https://zro.moonmath.ai/mcp/zro",
+      noAuth: false,
       env: {},
       model: "kimi-k3",
       models,
@@ -308,6 +320,10 @@ describe("zro experience", () => {
     const plan = await claudeTool.launch({
       apiKey: "sk-boundary-secret",
       apiKeySource: "env",
+      inferenceRoot: "https://zro.moonmath.ai",
+      inferenceBaseUrl: "https://zro.moonmath.ai/v1",
+      mcpUrl: "https://zro.moonmath.ai/mcp/zro",
+      noAuth: false,
       env: {},
       model: "anthropic.injected",
       models,
@@ -331,6 +347,50 @@ describe("zro experience", () => {
     // It still backs the custom option in the env, but is not allowlisted, so
     // Claude Code drops that row rather than trusting an unvalidated value.
     expect(plan.env!.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe("anthropic.injected");
+  });
+
+  it("launches claude with persistent config files for background sessions", async () => {
+    const stderr = new PassThrough();
+    const plan = await claudeTool.launch({
+      apiKey: "sk-stable-secret",
+      apiKeySource: "env",
+      inferenceRoot: "https://zro.moonmath.ai",
+      inferenceBaseUrl: "https://zro.moonmath.ai/v1",
+      mcpUrl: "https://zro.moonmath.ai/mcp/zro",
+      noAuth: false,
+      env: {},
+      model: "kimi-k3",
+      models: TIER_MODELS,
+      extraArgs: [],
+      homeDir: "/tmp/zro-stable-home",
+      cwd: "/tmp",
+      tempDir: "/tmp/zro-stable-session",
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr
+    });
+
+    const settingsPath = plan.args![plan.args!.indexOf("--settings") + 1];
+    expect(settingsPath).toBe(
+      path.join("/tmp/zro-stable-home", ".cache", "zro", "claude", "settings.json")
+    );
+    expect(plan.args![plan.args!.indexOf("--mcp-config") + 1]).toBe(
+      path.join("/tmp/zro-stable-home", ".cache", "zro", "claude", "mcp.json")
+    );
+
+    const settings = plan.files!.find((file) => file.path === settingsPath)!;
+    expect(settings.persistent).toBe(true);
+    expect(JSON.parse(settings.contents)).toEqual({
+      env: {
+        ANTHROPIC_BASE_URL: ENDPOINT_ROOT,
+        ANTHROPIC_AUTH_TOKEN: "sk-stable-secret"
+      }
+    });
+
+    const mcp = plan.files!.find((file) => file.path.endsWith("mcp.json"))!;
+    expect(mcp.persistent).toBe(true);
+    expect(JSON.parse(mcp.contents).mcpServers.zro.headers.Authorization)
+      .toBe("Bearer sk-stable-secret");
   });
 
   it("forwards --alias overrides through zro again", async () => {
@@ -363,6 +423,10 @@ describe("zro experience", () => {
     const plan = await claudeTool.launch({
       apiKey: "sk-warn-secret",
       apiKeySource: "env",
+      inferenceRoot: "https://zro.moonmath.ai",
+      inferenceBaseUrl: "https://zro.moonmath.ai/v1",
+      mcpUrl: "https://zro.moonmath.ai/mcp/zro",
+      noAuth: false,
       env: {},
       model: "uncatalogued-model",
       models: [],
@@ -626,6 +690,31 @@ describe("zro experience", () => {
     expect(output).toContain("Activity       15 requests · 1.3K tokens (30d)");
   });
 
+  it("shows a Free account its share of today's usage and when it resets, with no plan dollars", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-free-status-"));
+    const stdout = new PassThrough();
+    const free = accountStatusResponse();
+    free.billing = {
+      ...free.billing,
+      status: "setup_required",
+      plan: null,
+      usagePacks: { total: 0, used: 0, remaining: 0 },
+      totalRemaining: 0,
+      free: { remainingPercent: 64, resetsAt: new Date(Date.now() + (5 * 60 + 12) * 60_000 - 30_000).toISOString() },
+    } as typeof free.billing;
+    const code = await run(["status"], {
+      ...io(home, stdout),
+      env: { ZRO_API_KEY: "sk-status-secret" },
+      fetch: async () => Response.json(free),
+    });
+
+    expect(code).toBe(0);
+    const output = await streamText(stdout);
+    expect(output).toContain("Plan           Free");
+    expect(output).toContain("64% left today · resets in 5h 12m");
+    expect(output).not.toContain("none");
+  });
+
   it("reports a rejected stored key as disconnected", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-rejected-status-"));
     const credentialDir = path.join(home, ".config", "zro");
@@ -662,6 +751,11 @@ describe("zro experience", () => {
     const catalogPath = path.join(home, ".cache", "zro", "model-catalog.json");
     await fs.mkdir(path.dirname(catalogPath), { recursive: true });
     await fs.writeFile(catalogPath, JSON.stringify(dynamicCatalogResponse()));
+    const claudeConfigDir = path.join(home, ".cache", "zro", "claude");
+    await fs.mkdir(claudeConfigDir, { recursive: true });
+    await fs.writeFile(path.join(claudeConfigDir, "settings.json"),
+      JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: "sk-stored" } }));
+    await fs.writeFile(path.join(claudeConfigDir, "mcp.json"), "{}");
     const stdout = new PassThrough();
 
     const code = await run(["logout", "--json"], io(home, stdout));
@@ -679,6 +773,10 @@ describe("zro experience", () => {
     await expect(fs.stat(catalogPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(fs.readFile(path.join(codexAppDir, "config.toml"), "utf8"))
       .resolves.toBe("model = \"glm-5.3\"\n");
+    await expect(fs.stat(path.join(claudeConfigDir, "settings.json")))
+      .rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(path.join(claudeConfigDir, "mcp.json")))
+      .rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("removes the Codex App key when it is the only stored credential", async () => {
@@ -775,6 +873,177 @@ describe("zro experience", () => {
 
     expect(code).toBe(1);
     expect(await streamText(stderr)).toContain("Could not send feedback (HTTP 500)");
+  });
+});
+
+describe("built-in --e2ee launch integration", () => {
+  function signedFixture(supportedModels = ["glm-5.3", "deepseek-v4.1-flash"]) {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const rootPubB64 = b64uEncode(Buffer.from(publicKey.export({ format: "der", type: "spki" })).subarray(-32));
+    const rootPrivRaw = Buffer.from(privateKey.export({ format: "der", type: "pkcs8" })).subarray(-32);
+    const serverPk = x25519PublicFromPrivate(randomBytes(32));
+    const manifest = signManifest(
+      {
+        version: "v1",
+        published_at: "2026-01-01T00:00:00Z",
+        keys: [
+          {
+            kid: "zro-e2ee-cli-test",
+            alg: MANIFEST_ALG,
+            public_key: b64uEncode(serverPk),
+            fingerprint: keyFingerprint(serverPk),
+            status: "active",
+            not_before: "2025-01-01T00:00:00Z",
+            not_after: "2099-01-01T00:00:00Z",
+          },
+        ],
+        supported_models: supportedModels,
+      },
+      rootPrivRaw,
+      "zro-root-test",
+    );
+    return { rootPubB64, manifest };
+  }
+
+  it("fails closed when --e2ee has blank root key, invalid manifest signature, or unsupported model", async () => {
+    const fix = signedFixture(["glm-5.3"]);
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-e2ee-fail-"));
+    let spawned = false;
+
+    const stderrMissing = new PassThrough();
+    expect(await run(["pi", "--e2ee", "-m", "glm-5.3"], {
+      ...io(home, new PassThrough()),
+      stderr: stderrMissing,
+      env: { ZRO_API_KEY: "sk-e2ee-secret", ZRO_E2EE_ROOT_PUBKEY: "" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn(() => { spawned = true; }),
+    })).toBe(1);
+    expect(await streamText(stderrMissing)).toContain("E2EE requires a pinned Ed25519 root public key");
+
+    const stderrDefaultMismatch = new PassThrough();
+    expect(await run(["pi", "--e2ee", "-m", "glm-5.3"], {
+      ...io(home, new PassThrough()),
+      stderr: stderrDefaultMismatch,
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+      spawn: fakeExitSpawn(() => { spawned = true; }),
+    })).toBe(1);
+    expect(await streamText(stderrDefaultMismatch)).toContain("Manifest Ed25519 signature verification failed");
+
+    const stderrBadSig = new PassThrough();
+    expect(await run([
+      "pi", "--e2ee", "-m", "glm-5.3", "--e2ee-root-pubkey", b64uEncode(Buffer.alloc(32, 0xaa)),
+    ], {
+      ...io(home, new PassThrough()),
+      stderr: stderrBadSig,
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+      spawn: fakeExitSpawn(() => { spawned = true; }),
+    })).toBe(1);
+    expect(await streamText(stderrBadSig)).toContain("Manifest Ed25519 signature verification failed");
+
+    const stderrBadModel = new PassThrough();
+    expect(await run([
+      "pi", "--e2ee", "-m", "deepseek-v4.1-flash", "--e2ee-root-pubkey", fix.rootPubB64,
+    ], {
+      ...io(home, new PassThrough()),
+      stderr: stderrBadModel,
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+      spawn: fakeExitSpawn(() => { spawned = true; }),
+    })).toBe(1);
+    expect(await streamText(stderrBadModel)).toContain('Model "deepseek-v4.1-flash" does not support --e2ee');
+
+    const stderrCodexApp = new PassThrough();
+    expect(await run(["codex-app", "--e2ee", "-m", "glm-5.3", "--e2ee-root-pubkey", fix.rootPubB64], {
+      ...io(home, new PassThrough()),
+      stderr: stderrCodexApp,
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn(() => { spawned = true; }),
+    })).toBe(1);
+    expect(await streamText(stderrCodexApp)).toContain("--e2ee is not supported for codex-app");
+    expect(spawned).toBe(false);
+  });
+
+  it("gives Claude Code under --e2ee only encryptable models, in its own config dir", async () => {
+    const fix = signedFixture(["glm-5.3", "glm-5.3-flash"]);
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-e2ee-claude-"));
+    const stdout = new PassThrough();
+    expect(await run(["claude", "--e2ee", "--e2ee-root-pubkey", fix.rootPubB64, "-m", "glm-5.3", "--json"], {
+      ...io(home, stdout),
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+    })).toBe(0);
+    const preview = await streamText(stdout);
+    expect(preview).toContain("glm-5.3-flash");
+    for (const unsupported of TIER_MODELS.map((m) => m.id).filter((id) => !id.startsWith("glm-5.3"))) {
+      expect(preview).not.toContain(unsupported);
+    }
+    expect(JSON.parse(preview).args).toContain(path.join(home, ".cache", "zro", "claude", "e2ee", "settings.json"));
+  });
+
+  it("previews --e2ee --dry-run without leaking secrets and launches agents against the ephemeral localhost proxy while preserving mcpUrl", async () => {
+    const fix = signedFixture(["glm-5.3"]);
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-e2ee-launch-"));
+
+    // 1. JSON dry-run preview
+    const dryStdout = new PassThrough();
+    const dryCode = await run([
+      "pi", "--e2ee", "--e2ee-root-pubkey", fix.rootPubB64, "-m", "glm-5.3", "--json",
+    ], {
+      ...io(home, dryStdout),
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+    });
+    expect(dryCode).toBe(0);
+    const preview = JSON.parse(await streamText(dryStdout)) as Record<string, unknown>;
+    expect(preview.e2ee).toEqual({ kid: "zro-e2ee-cli-test", upstream: "https://zro.moonmath.ai" });
+    expect(JSON.stringify(preview)).not.toContain("sk-e2ee-secret");
+
+    // 2. Real launch binds 127.0.0.1:<port>, keeps mcpUrl pointed at Zro, and closes proxy on exit
+    let capturedModelsBaseUrl = "";
+    let capturedMcpUrl = "";
+    const launchCode = await run([
+      "pi", "--e2ee", "--e2ee-root-pubkey", fix.rootPubB64, "-m", "glm-5.3",
+    ], {
+      ...io(home, new PassThrough()),
+      env: { ZRO_API_KEY: "sk-e2ee-secret" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+      spawn: ((command, _args, options) => {
+        expect(command).toBe("pi");
+        const agentDir = String(options.env.PI_CODING_AGENT_DIR);
+        void Promise.all([
+          fs.readFile(path.join(agentDir, "models.json"), "utf8"),
+          fs.readFile(path.join(agentDir, "mcp.json"), "utf8"),
+        ]).then(([modelsRaw, mcpRaw]) => {
+          const modelsJson = JSON.parse(modelsRaw) as { providers: { zro: { baseUrl: string } } };
+          const mcpJson = JSON.parse(mcpRaw) as { mcpServers: { zro: { url: string } } };
+          capturedModelsBaseUrl = modelsJson.providers.zro.baseUrl;
+          capturedMcpUrl = mcpJson.mcpServers.zro.url;
+        });
+        const child = new EventEmitter() as ChildProcess;
+        setTimeout(() => child.emit("exit", 0, null), 20);
+        return child;
+      }) as SpawnProcess,
+    });
+
+    expect(launchCode).toBe(0);
+    expect(capturedModelsBaseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    expect(capturedMcpUrl).toBe("https://zro.moonmath.ai/mcp/zro");
+    await expect(fetch(capturedModelsBaseUrl.replace(/\/v1$/, "/health"))).rejects.toThrow();
   });
 });
 

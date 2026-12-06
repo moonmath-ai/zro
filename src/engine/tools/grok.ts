@@ -1,6 +1,5 @@
 import path from "node:path";
-import { BASE_URL, MCP_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, ZRO_QUEUE_HEADER, type ZroModel } from "../constants.js";
-import type { ToolModule } from "../types.js";
+import { PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, ZRO_QUEUE_HEADER, type ZroModel } from "../constants.js";import type { ToolModule } from "../types.js";
 
 const GROK_HOME_ENV_KEY = "GROK_HOME";
 
@@ -22,8 +21,7 @@ export const grokTool: ToolModule = {
       },
       files: [{
         path: configPath,
-        contents: buildGrokConfig(ctx.model, ctx.apiKey, ctx.models, ctx.queue)
-      }],
+        contents: buildGrokConfig(ctx.model, ctx.apiKey, ctx.models, ctx.queue, ctx.inferenceBaseUrl, ctx.mcpUrl, ctx.noAuth)      }],
       message: "Launch Grok Build with Zro"
     };
   }
@@ -34,7 +32,9 @@ function buildGrokConfig(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   queue: string,
-): string {
+  baseUrl: string,
+  mcpUrl: string,
+  noAuth: boolean,): string {
   const lines: string[] = [];
 
   lines.push("[models]");
@@ -55,9 +55,9 @@ function buildGrokConfig(
   for (const model of modelSpecs) {
     lines.push(`[model.${tomlKey(model.id)}]`);
     lines.push(`model = ${tomlString(model.id)}`);
-    lines.push(`base_url = ${tomlString(BASE_URL)}`);
+    lines.push(`base_url = ${tomlString(baseUrl)}`);
     lines.push(`name = ${tomlString(`${PROVIDER_NAME} ${model.displayName}`)}`);
-    lines.push(`description = ${tomlString(`${PROVIDER_NAME} model via ${BASE_URL}`)}`);
+    lines.push(`description = ${tomlString(`${PROVIDER_NAME} model via ${baseUrl}`)}`);
     lines.push(`api_backend = "chat_completions"`);
     lines.push(`env_key = ${tomlString(ZRO_ENV_KEY)}`);
     lines.push(`context_window = ${model.contextWindow}`);
@@ -66,10 +66,12 @@ function buildGrokConfig(
     lines.push("");
   }
 
-  lines.push(`[mcp_servers.${PROVIDER_ID}]`);
-  lines.push(`url = ${tomlString(MCP_URL)}`);
-  lines.push(`headers = { "Authorization" = ${tomlString(`Bearer ${apiKey}`)} }`);
-  lines.push("");
+  if (!noAuth || mcpUrl) {
+    lines.push(`[mcp_servers.${PROVIDER_ID}]`);
+    lines.push(`url = ${tomlString(mcpUrl)}`);
+    if (!noAuth) lines.push(`headers = { "Authorization" = ${tomlString(`Bearer ${apiKey}`)} }`);
+    lines.push("");
+  }
 
   return lines.join("\n");
 }

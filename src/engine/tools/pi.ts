@@ -1,6 +1,5 @@
 import path from "node:path";
-import { BASE_URL, MCP_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, withZroQueueHeader, type ZroModel } from "../constants.js";
-import { readConfig } from "../files.js";
+import { BASE_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, withZroQueueHeader, type ZroModel } from "../constants.js";import { readConfig } from "../files.js";
 import { jsonSerializer } from "../serializers.js";
 import type { ToolModule } from "../types.js";
 import { asPlainObject, objectAt } from "./helpers.js";
@@ -19,8 +18,7 @@ export const piTool: ToolModule = {
     const mcpConfigPath = path.join(tempAgentDir, "mcp.json");
     const existingAgentDir = process.env[PI_AGENT_DIR_ENV_KEY] ?? path.join(ctx.homeDir, ".pi", "agent");
     const existing = await readConfig(path.join(existingAgentDir, "models.json"), jsonSerializer);
-    const nextConfig = buildPiModelsConfig(existing, ctx.models, ctx.queue);
-    return {
+    const nextConfig = buildPiModelsConfig(existing, ctx.models, ctx.queue, ctx.inferenceBaseUrl);    return {
       tool: "pi",
       label: "Pi",
       model: ctx.model,
@@ -28,7 +26,7 @@ export const piTool: ToolModule = {
       args: [
         "--provider", PROVIDER_ID,
         "--model", ctx.model,
-        "--extension", PI_MCP_EXTENSION,
+        ...(ctx.noAuth && !ctx.mcpUrl ? [] : ["--extension", PI_MCP_EXTENSION]),
         ...ctx.extraArgs
       ],
       env: {
@@ -41,19 +39,19 @@ export const piTool: ToolModule = {
           path: filePath,
           contents: jsonSerializer.stringify(nextConfig)
         },
-        {
+        ...(ctx.noAuth && !ctx.mcpUrl ? [] : [{
           path: mcpConfigPath,
           contents: jsonSerializer.stringify({
             mcpServers: {
               zro: {
                 transport: "streamable-http",
-                url: MCP_URL,
+                url: ctx.mcpUrl,
                 lifecycle: "eager",
-                headers: { Authorization: `Bearer ${ctx.apiKey}` }
+                ...(ctx.noAuth ? {} : { headers: { Authorization: `Bearer ${ctx.apiKey}` } })
               }
             }
           })
-        }
+        }])
       ],
       message: "Launch Pi with Zro"
     };
@@ -64,7 +62,7 @@ function buildPiModelsConfig(
   existing: Record<string, unknown>,
   modelSpecs: readonly ZroModel[],
   queue: string,
-): Record<string, unknown> {
+  baseUrl = BASE_URL,): Record<string, unknown> {
   const next = { ...existing };
   const providers = objectAt(next, "providers");
   const existingProvider = asPlainObject(providers[PROVIDER_ID]) ?? {};
@@ -75,7 +73,7 @@ function buildPiModelsConfig(
 
   providers[PROVIDER_ID] = {
     ...existingProvider,
-    baseUrl: BASE_URL,
+    baseUrl: baseUrl,
     api: "openai-completions",
     apiKey: `$${ZRO_ENV_KEY}`,
     headers: withZroQueueHeader({

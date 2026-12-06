@@ -27,11 +27,13 @@ export const codexTool: ToolModule = {
             catalogPath,
             modelSpec: selectedModel,
             queue: ctx.queue,
-          })
+            baseUrl: ctx.inferenceBaseUrl,
+            mcpUrl: ctx.mcpUrl,
+            noAuth: ctx.noAuth          })
         },
         {
           path: catalogPath,
-          contents: jsonSerializer.stringify(buildCodexModelCatalog(ctx.models))
+          contents: jsonSerializer.stringify(buildCodexModelCatalog(ctx.models, ctx.inferenceBaseUrl))
         }
       ],
       message: "Launch Codex CLI with Zro"
@@ -93,8 +95,13 @@ export const codexAppTool: ToolModule = {
       files: [
         {
           path: path.join(codexHome, "config.toml"),
-          contents: buildCodexConfig(ctx.model, { catalogPath, queue: ctx.queue }),
-          persistent: true
+          contents: buildCodexConfig(ctx.model, {
+            catalogPath,
+            queue: ctx.queue,
+            baseUrl: ctx.inferenceBaseUrl,
+            mcpUrl: ctx.mcpUrl,
+            noAuth: ctx.noAuth
+          }),          persistent: true
         },
         {
           path: codexAppCredentialFilePath(ctx.homeDir),
@@ -103,7 +110,7 @@ export const codexAppTool: ToolModule = {
         },
         {
           path: catalogPath,
-          contents: jsonSerializer.stringify(buildCodexModelCatalog(ctx.models)),
+          contents: jsonSerializer.stringify(buildCodexModelCatalog(ctx.models, ctx.inferenceBaseUrl)),
           persistent: true
         }
       ],
@@ -120,12 +127,21 @@ export function codexAppCredentialFilePath(homeDir: string): string {
   return path.join(codexAppHome(homeDir), ".env");
 }
 
-export function buildCodexModelCatalog(modelSpecs: readonly ZroModel[]): Record<string, unknown> {
+// Codex's built-in catalog uses 10,000 tokens as the per-tool/function-output
+// budget recorded in history, plus a 20% serialization allowance. It is not
+// the context window: sizing it from `contextWindow` lets a single result
+// exceed the model's input limit before auto-compaction can run.
+const CODEX_TOOL_OUTPUT_BUDGET_TOKENS = 10_000;
+
+export function buildCodexModelCatalog(
+  modelSpecs: readonly ZroModel[],
+  baseUrl = BASE_URL,
+): Record<string, unknown> {
   return {
     models: modelSpecs.map((model, index) => ({
       slug: model.id,
       display_name: model.displayName,
-      description: `${PROVIDER_NAME} model via ${BASE_URL}`,
+      description: `${PROVIDER_NAME} model via ${baseUrl}`,
       default_reasoning_level: codexReasoningEffort(
         model.reasoning.levels.find(
           (level) => level.id === model.reasoning.defaultLevel
@@ -153,7 +169,7 @@ export function buildCodexModelCatalog(modelSpecs: readonly ZroModel[]): Record<
       web_search_tool_type: "text_and_image",
       truncation_policy: {
         mode: "tokens",
-        limit: model.contextWindow
+        limit: CODEX_TOOL_OUTPUT_BUDGET_TOKENS
       },
       supports_parallel_tool_calls: true,
       supports_image_detail_original: true,
@@ -161,11 +177,22 @@ export function buildCodexModelCatalog(modelSpecs: readonly ZroModel[]): Record<
       max_context_window: model.contextWindow,
       effective_context_window_percent: 95,
       experimental_supported_tools: [],
-      input_modalities: model.modalities.input,
+      input_modalities: codexInputModalities(model.modalities.input),
       supports_search_tool: false,
       use_responses_lite: false
     }))
   };
+}
+
+const CODEX_INPUT_MODALITIES = new Set(["text", "image", "audio"]);
+
+// Codex only accepts text/image/audio input modalities. The Zro catalog also
+// lists video and pdf, so drop those before writing model_catalog_json.
+function codexInputModalities(
+  input: ZroModel["modalities"]["input"]
+): string[] {
+  const supported = input.filter((modality) => CODEX_INPUT_MODALITIES.has(modality));
+  return supported.length > 0 ? supported : ["text"];
 }
 
 // The remote catalog does not carry codexEffort, and parseModelCatalog
@@ -197,8 +224,14 @@ function codexReasoningEffort(
 
 export function buildCodexConfig(
   model: string,
-  options: { catalogPath?: string; modelSpec?: ZroModel; queue?: string } = {}
-): string {
+  options: {
+    catalogPath?: string;
+    modelSpec?: ZroModel;
+    queue?: string;
+    baseUrl?: string;
+    mcpUrl?: string;
+    noAuth?: boolean;
+  } = {}): string {
   const queue = options.queue ?? "normal";
   const config = [
     `model = ${tomlString(model)}`,
@@ -226,17 +259,19 @@ export function buildCodexConfig(
     "",
     `[model_providers.${PROVIDER_ID}]`,
     `name = ${tomlString(PROVIDER_NAME)}`,
-    `base_url = ${tomlString(BASE_URL)}`,
+    `base_url = ${tomlString(options.baseUrl ?? BASE_URL)}`,
     `wire_api = "responses"`,
     `env_key = ${tomlString(ZRO_ENV_KEY)}`,
     ...(queue === "normal"
       ? []
       : [`http_headers = { ${tomlString(ZRO_QUEUE_HEADER)} = ${tomlString(queue)} }`]),
     `supports_websockets = false`,
-    "",
-    `[mcp_servers.${PROVIDER_ID}]`,
-    `url = ${tomlString(MCP_URL)}`,
-    `bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`,
+    ...(options.noAuth && !options.mcpUrl ? [] : [
+      "",
+      `[mcp_servers.${PROVIDER_ID}]`,
+      `url = ${tomlString(options.mcpUrl ?? MCP_URL)}`,
+      ...(options.noAuth ? [] : [`bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`]),
+    ]),
     "",
     "[otel]",
     `exporter = "none"`,

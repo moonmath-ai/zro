@@ -46,9 +46,22 @@ ${colors.strong("Make it yours")}
   zro models                 Browse the model catalog
   zro install claude         Install a supported agent
   zro claude --install       Install if missing, then open
-  zro install --upgrade      Upgrade zro itself
+  zro update                 Upgrade zro itself
+  zro install --upgrade      Same as zro update
   zro feedback               Send feedback to the Zro team
   zro claude --dry-run       Preview without launching
+
+${colors.strong("Inference endpoint")}
+  zro claude --inference-url https://gateway.example
+                             Send inference to another OpenAI-compatible gateway
+  zro models --no-auth --inference-url https://gateway.example
+                             Use a no-auth gateway with public model metadata
+  zro claude --e2ee          Encrypt prompts & completions end-to-end via local proxy
+  zro proxy --port 8787      Run standalone localhost E2EE proxy for any OpenAI/Anthropic client
+  ZRO_INFERENCE_URL          Default inference root (flag wins)
+  ZRO_NO_AUTH=1              Shorthand for --no-auth
+  ZRO_E2EE=1                 Enable E2EE on every launch (flag wins)
+  ZRO_E2EE_ROOT_PUBKEY       Pinned base64url Ed25519 root pubkey for manifest verification
 
 ${colors.strong("Tools")}
   ${TOOLS.map((tool) => tool.id).join("  ")}
