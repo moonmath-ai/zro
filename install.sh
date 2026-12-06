@@ -183,7 +183,7 @@ main() {
 
     if [ "$platform" = "linux-arm64-musl" ]; then
         echo "Zro has no Alpine arm64 binary. Node.js does not publish an official linux-arm64-musl build." >&2
-        echo "Install with Node.js 22 or later: npm install --global @moonmath-ai/zro" >&2
+        echo "Install with Node.js 24.7 or later: npm install --global @moonmath-ai/zro" >&2
         exit 1
     fi
 

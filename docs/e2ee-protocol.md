@@ -1,9 +1,13 @@
-# End-to-end encryption protocol (`zro-hpke-v1`, beta)
+# End-to-end encryption protocol (`zro-hpke-v2`, beta)
 
 This page is for anyone writing their own client instead of using `zro proxy` or `zro <agent> --e2ee`.
 It describes what goes over the wire. [`src/e2ee.ts`](../src/e2ee.ts) is the reference
 implementation (no dependencies beyond `node:crypto`), and
-[`tests/e2ee.test.ts`](../tests/e2ee.test.ts) checks it against the RFC 9180 test vectors.
+[`tests/e2ee.test.ts`](../tests/e2ee.test.ts) checks it against the upstream X-Wing test vector
+and an envelope produced by the Python reference client.
+
+`v2` uses the post-quantum hybrid X-Wing KEM. `v1` (X25519 only) is retired: servers reject
+`zro-hpke:v1:` envelopes and no longer publish a `v1` manifest.
 
 Your client encrypts the prompt on your machine; only Zro's GPU nodes can decrypt it. The GPU node
 encrypts the completion; only your client can decrypt it. The gateway in between authenticates,
@@ -15,14 +19,14 @@ routes and bills on `model` and `usage`, which stay readable.
 
 ```json
 {
-  "version": "v1",
+  "version": "v2",
   "published_at": "2026-12-03T08:38:27Z",
   "keys": [
     {
       "kid": "zro-e2ee-prod-2026-12",
-      "alg": "HPKE-X25519-HKDF-SHA256-AES256GCM",
-      "kty": "X25519",
-      "public_key": "<unpadded base64url, 32-byte X25519 public key>",
+      "alg": "HPKE-XWING-HKDF-SHA256-AES256GCM",
+      "kty": "XWING",
+      "public_key": "<unpadded base64url, 1216-byte X-Wing public key>",
       "fingerprint": "sha256:<hex SHA-256 of the raw public key>",
       "status": "active",
       "not_before": "2026-12-03T08:38:27Z",
@@ -47,7 +51,7 @@ Before using any key:
    This is unpadded base64url of the raw 32-byte key. It is also published in the DNSSEC-signed
    TXT record `_zro-e2ee.zro.moonmath.ai`. Pin it in your client. Don't fetch it at runtime from
    the same host as the manifest.
-2. Require `version == "v1"`. For every key, require `alg` as above, a 32-byte `public_key`, a
+2. Require `version == "v2"`. For every key, require `alg` as above, a 1216-byte `public_key`, a
    matching `fingerprint`, and a `kid` with no `:` or `;`.
 3. Use the first key with `status == "active"` whose `not_before`/`not_after` window includes now.
 4. Only send encrypted requests for models in `supported_models`.
@@ -66,15 +70,15 @@ Seal it with RFC 9180 HPKE in Base mode:
 
 | Parameter | Value |
 | --- | --- |
-| KEM | DHKEM(X25519, HKDF-SHA256), `0x0020` |
+| KEM | X-Wing (ML-KEM-768 + X25519, [draft-connolly-cfrg-xwing-kem](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/)), `0x647a`; `enc` is 1120 bytes |
 | KDF | HKDF-SHA256, `0x0001` |
 | AEAD | AES-256-GCM, `0x0002` |
 
 ```text
-info        = utf8("zro-hpke-v1:" + kid)
+info        = utf8("zro-hpke-v2:" + kid)
 (enc, ctx)  = SetupBaseS(pkR = public_key, info)
 ct          = ctx.Seal(aad = utf8("req"), pt = utf8(JSON(inner_request)))
-ENVELOPE    = "zro-hpke:v1:" + kid + ":" + b64u(enc) + ":" + b64u(ct)
+ENVELOPE    = "zro-hpke:v2:" + kid + ":" + b64u(enc) + ":" + b64u(ct)
 ```
 
 `b64u` is base64url without padding, and it must be canonical. Use a fresh HPKE context for every
@@ -83,8 +87,8 @@ request.
 Keep two values from the same context; you need them to decrypt the response:
 
 ```text
-resp_key = ctx.Export(utf8("zro-hpke-v1/resp/key"), 32)
-resp_iv  = ctx.Export(utf8("zro-hpke-v1/resp/iv"), 12)
+resp_key = ctx.Export(utf8("zro-hpke-v2/resp/key"), 32)
+resp_iv  = ctx.Export(utf8("zro-hpke-v2/resp/iv"), 12)
 ```
 
 ## 3. Send the outer request
@@ -110,8 +114,8 @@ request.
 Each encrypted piece of the response is a *frame*:
 
 ```text
-data frame:  "zro-hpke:v1:" + seq + ":" + b64u(ct_and_tag) + ";"
-eof frame:   "zro-hpke:v1:" + seq + ":eof:" + b64u(ct_and_tag) + ";"
+data frame:  "zro-hpke:v2:" + seq + ":" + b64u(ct_and_tag) + ";"
+eof frame:   "zro-hpke:v2:" + seq + ":eof:" + b64u(ct_and_tag) + ";"
 ```
 
 `seq` is a decimal u64 counting from 0. Decrypt each frame with AES-256-GCM:

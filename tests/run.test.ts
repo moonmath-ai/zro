@@ -13,7 +13,7 @@ import {
   b64uEncode,
   keyFingerprint,
   signManifest,
-  x25519PublicFromPrivate,
+  xwingPublicFromPrivate,
 } from "../src/e2ee.js";
 import { TEST_CATALOG_RESPONSE, TIER_MODELS } from "./fixtures.js";
 import type { SpawnOptions, SpawnProcess } from "../src/engine/types.js";
@@ -877,10 +877,10 @@ describe("built-in --e2ee launch integration", () => {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const rootPubB64 = b64uEncode(Buffer.from(publicKey.export({ format: "der", type: "spki" })).subarray(-32));
     const rootPrivRaw = Buffer.from(privateKey.export({ format: "der", type: "pkcs8" })).subarray(-32);
-    const serverPk = x25519PublicFromPrivate(randomBytes(32));
+    const serverPk = xwingPublicFromPrivate(randomBytes(32));
     const manifest = signManifest(
       {
-        version: "v1",
+        version: "v2",
         published_at: "2026-01-01T00:00:00Z",
         keys: [
           {

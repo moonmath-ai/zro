@@ -1,7 +1,7 @@
 /**
- * Zero-dependency RFC 9180 HPKE client (`zro-hpke-v1`) on Node 22+ `node:crypto`.
+ * Zero-dependency RFC 9180 HPKE client (`zro-hpke-v2`) on Node 24.7+ `node:crypto`.
  *
- * Implements HPKE Base Mode (DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM),
+ * Implements HPKE Base Mode (X-Wing KEM (ML-KEM-768 + X25519), HKDF-SHA256, AES-256-GCM),
  * Ed25519 manifest canonicalization & verification, outer shell builders, and
  * non-streaming + streaming SSE response decryptors for `/v1/chat/completions`,
  * `/v1/responses`, and `/v1/messages`.
@@ -14,24 +14,26 @@ import {
   createHmac,
   createPrivateKey,
   createPublicKey,
+  decapsulate,
   diffieHellman,
+  encapsulate,
   randomBytes,
   sign as cryptoSign,
   verify as cryptoVerify,
 } from "node:crypto";
 
 export const HPKE_MODE_BASE = 0x00;
-export const KEM_DHKEM_X25519_HKDF_SHA256 = 0x0020;
+export const KEM_XWING = 0x647a;
 export const KDF_HKDF_SHA256 = 0x0001;
 export const AEAD_AES_128_GCM = 0x0001;
 export const AEAD_AES_256_GCM = 0x0002;
 
-export const PROTOCOL_PREFIX = "zro-hpke:v1:";
-export const MANIFEST_ALG = "HPKE-X25519-HKDF-SHA256-AES256GCM";
-export const REQ_INFO_PREFIX = "zro-hpke-v1:";
+export const PROTOCOL_PREFIX = "zro-hpke:v2:";
+export const MANIFEST_ALG = "HPKE-XWING-HKDF-SHA256-AES256GCM";
+export const REQ_INFO_PREFIX = "zro-hpke-v2:";
 export const REQ_AAD = Buffer.from("req", "utf8");
-export const RESP_KEY_EXPORT_LABEL = Buffer.from("zro-hpke-v1/resp/key", "utf8");
-export const RESP_IV_EXPORT_LABEL = Buffer.from("zro-hpke-v1/resp/iv", "utf8");
+export const RESP_KEY_EXPORT_LABEL = Buffer.from("zro-hpke-v2/resp/key", "utf8");
+export const RESP_IV_EXPORT_LABEL = Buffer.from("zro-hpke-v2/resp/iv", "utf8");
 
 /**
  * Production HSM Ed25519 root public key (unpadded base64url, 32 bytes).
@@ -45,15 +47,23 @@ export type ZroEndpoint = "chat_completions" | "responses" | "messages";
 export type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 const HPKE_VERSION = Buffer.from("HPKE-v1", "ascii");
-const SUITE_ID_KEM = Buffer.from([0x4b, 0x45, 0x4d, 0x00, 0x20]);
 const NN = 12;
 const NH = 32;
-const NSECRET = 32;
 const NSK = 32;
 const TAG_LEN = 16;
 
 const X25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b656e04220420", "hex");
 const X25519_SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
+// ML-KEM-768 keys: PKCS#8 with the 64-byte seed, SPKI with the 1184-byte encapsulation key.
+const MLKEM768_PKCS8_SEED_PREFIX = Buffer.from("3054020100300b060960864801650304040204428040", "hex");
+const MLKEM768_SPKI_PREFIX = Buffer.from("308204b2300b0609608648016503040402038204a100", "hex");
+const MLKEM768_PK_LEN = 1184;
+const MLKEM768_CT_LEN = 1088;
+/** X-Wing public key: ML-KEM-768 encapsulation key || X25519 public key. */
+export const PUBLIC_KEY_LEN = MLKEM768_PK_LEN + 32;
+/** X-Wing ciphertext (`enc`): ML-KEM-768 ciphertext || X25519 ephemeral public key. */
+export const ENC_LEN = MLKEM768_CT_LEN + 32;
+const XWING_LABEL = Buffer.from("5c2e2f2f5e5c", "hex"); // \.//^\
 const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
@@ -227,7 +237,7 @@ function suiteIdHpke(aeadId: number): Buffer {
   }
   return Buffer.concat([
     Buffer.from("HPKE", "ascii"),
-    i2osp2(KEM_DHKEM_X25519_HKDF_SHA256),
+    i2osp2(KEM_XWING),
     i2osp2(KDF_HKDF_SHA256),
     i2osp2(aeadId),
   ]);
@@ -263,7 +273,7 @@ function x25519PublicKeyObj(pkBytes: Uint8Array) {
   });
 }
 
-export function x25519PublicFromPrivate(skBytes: Uint8Array): Buffer {
+function x25519PublicFromPrivate(skBytes: Uint8Array): Buffer {
   const priv = x25519PrivateKeyObj(skBytes);
   const pubDer = createPublicKey(priv).export({ format: "der", type: "spki" });
   return Buffer.from(pubDer).subarray(-32);
@@ -282,16 +292,56 @@ function x25519Dh(skBytes: Uint8Array, pkBytes: Uint8Array): Buffer {
   return dh;
 }
 
-export function deriveKeyPair(ikm: Uint8Array): { sk: Buffer; pk: Buffer } {
-  const dkpPrk = labeledExtract(Buffer.alloc(0), "dkp_prk", ikm, SUITE_ID_KEM);
-  const sk = labeledExpand(dkpPrk, "sk", Buffer.alloc(0), NSK, SUITE_ID_KEM);
-  const pk = x25519PublicFromPrivate(sk);
-  return { sk, pk };
+// X-Wing (draft-connolly-cfrg-xwing-kem): ML-KEM-768 and X25519 combined with SHA3-256.
+function xwingExpand(sk: Uint8Array) {
+  if (sk.length !== NSK) {
+    throw new RangeError("X-Wing private key must be 32 bytes");
+  }
+  const expanded = createHash("shake256", { outputLength: 96 }).update(sk).digest();
+  const skM = createPrivateKey({
+    key: Buffer.concat([MLKEM768_PKCS8_SEED_PREFIX, expanded.subarray(0, 64)]),
+    format: "der",
+    type: "pkcs8",
+  });
+  return { skM, skX: expanded.subarray(64) };
 }
 
-function extractAndExpand(dh: Uint8Array, kemContext: Uint8Array): Buffer {
-  const eaePrk = labeledExtract(Buffer.alloc(0), "eae_prk", dh, SUITE_ID_KEM);
-  return labeledExpand(eaePrk, "shared_secret", kemContext, NSECRET, SUITE_ID_KEM);
+function xwingCombine(ssM: Uint8Array, ssX: Uint8Array, ctX: Uint8Array, pkX: Uint8Array): Buffer {
+  return createHash("sha3-256").update(ssM).update(ssX).update(ctX).update(pkX).update(XWING_LABEL).digest();
+}
+
+export function xwingPublicFromPrivate(sk: Uint8Array): Buffer {
+  const { skM, skX } = xwingExpand(sk);
+  const pkM = Buffer.from(createPublicKey(skM).export({ format: "der", type: "spki" })).subarray(-MLKEM768_PK_LEN);
+  return Buffer.concat([pkM, x25519PublicFromPrivate(skX)]);
+}
+
+function xwingEncap(pkR: Uint8Array): { sharedSecret: Buffer; enc: Buffer } {
+  if (pkR.length !== PUBLIC_KEY_LEN) {
+    throw new RangeError(`X-Wing public key must be ${PUBLIC_KEY_LEN} bytes`);
+  }
+  const pkX = pkR.subarray(MLKEM768_PK_LEN);
+  const pkM = createPublicKey({
+    key: Buffer.concat([MLKEM768_SPKI_PREFIX, pkR.subarray(0, MLKEM768_PK_LEN)]),
+    format: "der",
+    type: "spki",
+  });
+  const { sharedKey: ssM, ciphertext: ctM } = encapsulate(pkM);
+  const skE = randomBytes(NSK);
+  const ctX = x25519PublicFromPrivate(skE);
+  const ssX = x25519Dh(skE, pkX);
+  return { sharedSecret: xwingCombine(ssM, ssX, ctX, pkX), enc: Buffer.concat([ctM, ctX]) };
+}
+
+export function xwingDecap(enc: Uint8Array, skR: Uint8Array): Buffer {
+  if (enc.length !== ENC_LEN) {
+    throw new DecryptionError(`X-Wing enc must be ${ENC_LEN} bytes`);
+  }
+  const { skM, skX } = xwingExpand(skR);
+  const ctX = enc.subarray(MLKEM768_CT_LEN);
+  const ssM = decapsulate(skM, enc.subarray(0, MLKEM768_CT_LEN));
+  const ssX = x25519Dh(skX, ctX);
+  return xwingCombine(ssM, ssX, ctX, x25519PublicFromPrivate(skX));
 }
 
 function aesGcmEncrypt(
@@ -422,13 +472,10 @@ function keyScheduleBase(
 export function setupBaseS(
   pkR: Uint8Array,
   info: Uint8Array,
-  options?: { aeadId?: number; ikmE?: Uint8Array },
+  options?: { aeadId?: number },
 ): { enc: Buffer; ctx: HpkeContext } {
   const aeadId = options?.aeadId ?? AEAD_AES_256_GCM;
-  const ikmE = options?.ikmE ?? randomBytes(32);
-  const { sk: skE, pk: enc } = deriveKeyPair(ikmE);
-  const dh = x25519Dh(skE, pkR);
-  const sharedSecret = extractAndExpand(dh, Buffer.concat([enc, pkR]));
+  const { sharedSecret, enc } = xwingEncap(pkR);
   const ctx = keyScheduleBase(sharedSecret, info, aeadId, "sender");
   return { enc, ctx };
 }
@@ -440,9 +487,7 @@ export function setupBaseR(
   options?: { aeadId?: number },
 ): HpkeContext {
   const aeadId = options?.aeadId ?? AEAD_AES_256_GCM;
-  const pkR = x25519PublicFromPrivate(skR);
-  const dh = x25519Dh(skR, enc);
-  const sharedSecret = extractAndExpand(dh, Buffer.concat([enc, pkR]));
+  const sharedSecret = xwingDecap(enc, skR);
   return keyScheduleBase(sharedSecret, info, aeadId, "recipient");
 }
 
@@ -512,7 +557,7 @@ export function verifyManifest(
     throw new ManifestVerificationError("Manifest must be a JSON object");
   }
   const m = manifest as Record<string, unknown>;
-  if (m.version !== "v1") {
+  if (m.version !== "v2") {
     throw new ManifestVerificationError(`Unsupported manifest version: ${String(m.version)}`);
   }
   const sigObj = m.signature as Record<string, unknown> | undefined;
@@ -571,8 +616,8 @@ export function verifyManifest(
     } catch {
       throw new ManifestVerificationError("Invalid base64url public_key");
     }
-    if (pkRaw.length !== 32) {
-      throw new ManifestVerificationError("X25519 public_key must be 32 bytes");
+    if (pkRaw.length !== PUBLIC_KEY_LEN) {
+      throw new ManifestVerificationError(`X-Wing public_key must be ${PUBLIC_KEY_LEN} bytes`);
     }
     const expectedFp = keyFingerprint(pkRaw);
     if (entry.fingerprint !== expectedFp) {
@@ -663,7 +708,7 @@ export function parseWireFrame(rawFrameNoSemi: string): {
   ct: Buffer;
 } {
   if (!rawFrameNoSemi.startsWith(PROTOCOL_PREFIX)) {
-    throw new DecryptionError("Frame missing zro-hpke:v1: prefix");
+    throw new DecryptionError("Frame missing zro-hpke:v2: prefix");
   }
   const parts = rawFrameNoSemi.slice(PROTOCOL_PREFIX.length).split(":");
   let seqStr: string;
@@ -1040,7 +1085,6 @@ export function encryptRequest(
     publicKey: Uint8Array | string;
     outerReasoningEffort?: string;
     outerMaxTokens?: number;
-    ikmE?: Uint8Array;
   },
 ): { outerRequest: Record<string, unknown>; session: E2EESession } {
   const model = innerRequest.model;
@@ -1052,8 +1096,8 @@ export function encryptRequest(
     typeof options.publicKey === "string"
       ? b64uDecode(options.publicKey)
       : Buffer.from(options.publicKey);
-  if (pkR.length !== 32) {
-    throw new E2EEError("Server X25519 public key must be 32 bytes");
+  if (pkR.length !== PUBLIC_KEY_LEN) {
+    throw new E2EEError(`Server X-Wing public key must be ${PUBLIC_KEY_LEN} bytes`);
   }
 
   const innerPayload: Record<string, unknown> = { ...innerRequest };
@@ -1065,10 +1109,7 @@ export function encryptRequest(
 
   const pt = Buffer.from(JSON.stringify(innerPayload), "utf8");
   const info = Buffer.from(`${REQ_INFO_PREFIX}${options.kid}`, "utf8");
-  const { enc, ctx } = setupBaseS(pkR, info, {
-    aeadId: AEAD_AES_256_GCM,
-    ikmE: options.ikmE,
-  });
+  const { enc, ctx } = setupBaseS(pkR, info, { aeadId: AEAD_AES_256_GCM });
   const ct = ctx.seal(REQ_AAD, pt);
   const envelope = `${PROTOCOL_PREFIX}${options.kid}:${b64uEncode(enc)}:${b64uEncode(ct)}`;
 

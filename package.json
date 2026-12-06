@@ -20,7 +20,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22",
+    "node": ">=24.7",
     "pnpm": ">=9"
   },
   "packageManager": "pnpm@11.20.0",
@@ -38,7 +38,7 @@
     "yaml": "^2.8.1"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
+    "@types/node": "^24.0.0",
     "esbuild": "^0.28.2",
     "postject": "1.0.0-alpha.6",
     "typescript": "^5.9.3",

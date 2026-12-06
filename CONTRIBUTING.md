@@ -14,7 +14,7 @@ tests/          unit tests (vitest)
 
 ## Local development
 
-Requires Node.js 22+. We use [pnpm](https://pnpm.io/).
+Requires Node.js 24.7+. We use [pnpm](https://pnpm.io/).
 
 ```bash
 pnpm install
