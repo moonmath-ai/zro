@@ -81,6 +81,28 @@ describe("zro-hpke-v2 cryptography", () => {
       ManifestVerificationError,
     );
   });
+
+  it("verifies hybrid Ed25519 + ML-DSA-65 manifests and rejects tampered pq_signature", () => {
+    const { publicKey: edPub, privateKey: edPriv } = generateKeyPairSync("ed25519");
+    const { publicKey: pqPub, privateKey: pqPriv } = generateKeyPairSync("ml-dsa-65");
+    const edPubRaw = Buffer.from(edPub.export({ format: "der", type: "spki" })).subarray(-32);
+    const edPrivRaw = Buffer.from(edPriv.export({ format: "der", type: "pkcs8" })).subarray(-32);
+    const pqPubRaw = Buffer.from(pqPub.export({ format: "der", type: "spki" })).subarray(-1952);
+    const fix = createSignedTestFixture();
+    const hybrid = signManifest(
+      fix.manifest as unknown as Record<string, unknown>,
+      edPrivRaw,
+      "test-ed",
+      { privateKey: pqPriv, rootKid: "test-pq" },
+    );
+    expect(verifyManifest(hybrid, edPubRaw, pqPubRaw).version).toBe("v2");
+
+    const tamperedPq = {
+      ...hybrid,
+      pq_signature: { alg: "ML-DSA-65", root_kid: "test-pq", sig: b64uEncode(Buffer.alloc(3309, 0)) },
+    };
+    expect(() => verifyManifest(tamperedPq, edPubRaw, pqPubRaw)).toThrow(ManifestVerificationError);
+  });
 });
 
 describe("built-in local E2EE HTTP proxy", () => {

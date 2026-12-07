@@ -43,6 +43,13 @@ export const RESP_IV_EXPORT_LABEL = Buffer.from("zro-hpke-v2/resp/iv", "utf8");
 export const DEFAULT_E2EE_ROOT_PUBKEY: string | undefined =
   "7qLRrP9MviWLHYg7pS9rFoHLsfXlxUK7GXUB7xX1MRY";
 
+/**
+ * Production HSM ML-DSA-65 root public key (unpadded base64url, 1952 bytes).
+ * Enforced alongside DEFAULT_E2EE_ROOT_PUBKEY whenever the default Ed25519 root key is used.
+ */
+export const DEFAULT_E2EE_ROOT_PQ_PUBKEY =
+  "MNfkVA-IFk8x-eSuM2hhfdVslPMHi4iAMdd2SX8H2jNubRsHJqtvuGEkPsFIocdHwzVDRQJwdNqEHj07Ru4NxeXWN_pSbSsHUqaqyXOtiRMcopNFrmTKsVKIhT7KGbR1PttOqlTequLq6hBR2nRQcsDut_q98CqTfc4VW3OmOkejCu_TRygv20qWgZ2ztTVcXMZdhuhcSA1cru2ZLOzw0beenzNdU4HQwNA6tkNGwgMrJF9gTmDENQLa95655ofx5tYtH21fhRxcgGBemNqrBWURqXSvtN3hP4FkrLP1LpOI9LUH0CFtyU-sdSF1BUIgITneDN-2VQhaLqFPZEWsN3ib7zRxyq8wNs8nnSd66RPGOIw76rn2ik4C_xYNy-dNiyy59ST_qeb-hQdcsrFpZgKJXt_a2ATgoxn61Nen2tm3yjXjZ-cyLVyg-azyCkhdxzerC38FFe3snIkru856PwJH4cL56aAi38mIKz7wynLZWbl3s69keNLMwBT1P0W8otldsbu5wz1ZkpOi6oUqyzuJBnPtw_mREpcR-UbuKgwWaa1dnwCA62YQ3DBMqkKMM9jZwYJIuhYhPmKCgCi8wfEPf08cPy7Wr9UI19v1-CUz2JunMFPB6Pxs8FKfZ15tmsujq_HHINse2hfhDiJaVLsL8zxIeClUpNX774oxJeAJgApxHRAGKxBH4JABfLxUpqvGCn4fwHJa6h8xiDtr3t0zbBSy0WFdXOJzHGk0-ZiaEezErOxTiNb3tylqVIFiuGGTdnDk4dBjFF6KElUs6ElH15WcyisL6TmQkK8R1_xGJ1Cc_eTsGBLRi0GmzrqacSet7DO-oR2je9LqLTEUVIX7iB8ZjsbUKid_kPRMdmnQaJOU5YpfvQX_Rt1DlbpUYwij4QGAEBTIMp6hx606l8ce6FfQph0SpxqnbtvIg3tIZY6EMoscbCp8QAimaiy-4fBzVTrpjkOb_jZ6L1KWR0oLFh1YFwgtMXY_2tCNKaCaHvGHa1ampjA6FgOV_2H5kuk85pIUR77LDPOAIgIle4XzuDBnd6CzLBvJXlGW-fPuT0kQfOPUwWWcZZAnDwaLcGY-SSd1AMc8BiiDqS23wSUWdYnbCiCwF1MhBzjzpSogWT9Ee7j72VqEAs9wFr5ZbH6ZdM2aGQnZGlWQQO7qr6HlhU18Z4FIIAa0_PDc6ubLv6_barLlKOiMHOSZ0K8uuHPDMEfoaKeApVZYoaS583QA_ZhXrIYv4QM-oxYGLu0EAxodQPu7C9PMeHI2wOcYZGROHX1U5HDw8i1D_jj8hiEBI5GI7dbUOGpuIUdhrxUUZMKGoLB1Ytk_Kwbj_1CChlj0LuBYvlFZNg2A5jT91ASpPt7cRKr3TqRBUBDXVqSBRUzU0DgYRaFgw1FBO40Kv1WfUfYpOoAQ-BhYZp5q9SVYWLAutPu5Q4QDodEAp2yfd0tCY3hesWf_RXhDH7ky6eILbl4R8Lb9AJH39EcJqkQYrcx3xzCJQHm1UH6klE0sTfzg_826j_Sgda7n6DRFQlu_Mb_7JlYY0wyzGTrwU-435gQhDSjLFKfZ97CAOrY-d-hAub4KeAVnqWowL7MNvo5GPLyOLHaSoGGweU53wMufQD739CibsNS1EIJ14iS8sWQou2p8keULmlmDCya5uEhgCBLz7G0qOuAnFnVzpvOZxTTQ-qNN2bJXTqYIXymq64-mODgg3IhdII3JttiW7lDu1Q5rQ0eBD_5K9vRYYF63BnpiAZnKiRWUYDx8NSe0bM-D-0nkh6dsfM5I5Yxfg_SJdOvCWOj3P2vIaFvRY8VQ1_9PqoKFDui9lBxPaCRZH0RqsZn5l1CXL237fBf9AS2gS1572Z-wuZvWw1sL4QDdrgOCCkR1xcukGMw4CoUQgtE3kle6I_ZwHCOyTmiIlNkTWwpXXDsE0HBjrVGLxPJQ92mbiPtjZBs7dhEePk68FBXU-dnvgr_kGFM4r6Y_tw7cYULv5QC9KFMHKdocchLuz48Es-T4UTzbP5vN6a1-hJ-8Z-ld3ugUNuWP_vXPKy-GbtiSsaav2cR3trHB9-BUIjecmDaqCU8RsqFSNyTXblFjC0DWYl5eewLQhhhZworLnN4E28rkyqOBKGjhS9QC3V4EpaFfeLWVT5jlzOJc084zTlqmddguo2BFkuFpK_2O9iYUKznXhyYp33dnCJimIZWAKkMJpzXgMxL2KH-YAnngSIDFEQbtVGUw_bwSRK3ublTlsrBZbQkjyzN-1jktzONkrht3mnCGhkXmvGeAKE8VarZjbArUu5uVJQsn5lUBKG5YwtQxBH0DbCN-alw6hBBh3C1Fy_5VcG4I2gfFHJppBXYjoItXfwV-B-zybNRefxYVvh7_3UEspv-MABiIXGqJG4bH3lHmlFIyWmowF2G-yhu7WDu7FRBsHNehnHTch9Ij7ygPL-2DEOeYc58BfEJvXULL5YDP60dFU7b94CjMc0f1tna0m4lE4e9BPrTTNGLh1d6zGqXR3hXecJek04ZhN264tDmbEWubQv5gVUvig0fIj3FB6EB5i3oLYsX7ogYS-4NuFY80BFZccfsE5VIDNuKrOce9LL04_cw";
+
 export type ZroEndpoint = "chat_completions" | "responses" | "messages";
 export type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -66,6 +73,9 @@ export const ENC_LEN = MLKEM768_CT_LEN + 32;
 const XWING_LABEL = Buffer.from("5c2e2f2f5e5c", "hex"); // \.//^\
 const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const MLDSA65_SPKI_PREFIX = Buffer.from("308207b2300b0609608648016503040312038207a100", "hex");
+export const MLDSA65_PK_LEN = 1952;
+export const MLDSA65_SIG_LEN = 3309;
 
 const CANONICAL_UINT_RE = /^(?:0|[1-9][0-9]*)$/;
 const B64U_RE = /^[A-Za-z0-9_-]+$/;
@@ -513,7 +523,7 @@ function canonicalizeValue(value: unknown): string {
 export function canonicalManifestBytes(manifest: Record<string, unknown>): Buffer {
   const unsigned: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(manifest)) {
-    if (k !== "signature") unsigned[k] = v;
+    if (k !== "signature" && k !== "pq_signature") unsigned[k] = v;
   }
   return Buffer.from(canonicalizeValue(unsigned), "utf8");
 }
@@ -526,6 +536,7 @@ export function signManifest(
   unsignedManifest: Record<string, unknown>,
   rootPrivateKeyBytes: Uint8Array,
   rootKid: string,
+  pq?: { privateKey: ReturnType<typeof createPrivateKey>; rootKid: string },
 ): KeyManifest {
   if (rootPrivateKeyBytes.length !== 32) {
     throw new RangeError("Ed25519 private key seed must be 32 bytes");
@@ -539,19 +550,27 @@ export function signManifest(
   const sig = cryptoSign(null, payload, priv);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(unsignedManifest)) {
-    if (k !== "signature") out[k] = v;
+    if (k !== "signature" && k !== "pq_signature") out[k] = v;
   }
   out.signature = {
     alg: "Ed25519",
     root_kid: rootKid,
     sig: b64uEncode(sig),
   };
+  if (pq) {
+    out.pq_signature = {
+      alg: "ML-DSA-65",
+      root_kid: pq.rootKid,
+      sig: b64uEncode(cryptoSign(null, payload, pq.privateKey)),
+    };
+  }
   return out as KeyManifest;
 }
 
 export function verifyManifest(
   manifest: unknown,
   pinnedRootPublicKey: string | Uint8Array,
+  pinnedRootPqPublicKey?: string | Uint8Array,
 ): KeyManifest {
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
     throw new ManifestVerificationError("Manifest must be a JSON object");
@@ -595,6 +614,50 @@ export function verifyManifest(
   const canonical = canonicalManifestBytes(m);
   if (!cryptoVerify(null, canonical, rootPub, sigBytes)) {
     throw new ManifestVerificationError("Manifest Ed25519 signature verification failed");
+  }
+
+  const effectivePqKey =
+    pinnedRootPqPublicKey ??
+    (pinnedRootPublicKey === DEFAULT_E2EE_ROOT_PUBKEY ? DEFAULT_E2EE_ROOT_PQ_PUBKEY : undefined);
+  if (effectivePqKey !== undefined) {
+    const pqSigObj = m.pq_signature as Record<string, unknown> | undefined;
+    if (
+      !pqSigObj ||
+      typeof pqSigObj !== "object" ||
+      pqSigObj.alg !== "ML-DSA-65" ||
+      typeof pqSigObj.sig !== "string"
+    ) {
+      throw new ManifestVerificationError("Manifest missing valid ML-DSA-65 pq_signature object");
+    }
+    let pqSigBytes: Buffer;
+    try {
+      pqSigBytes = b64uDecode(pqSigObj.sig);
+    } catch {
+      throw new ManifestVerificationError("Invalid base64url in pq_signature.sig");
+    }
+    if (pqSigBytes.length !== MLDSA65_SIG_LEN) {
+      throw new ManifestVerificationError(`ML-DSA-65 signature must be ${MLDSA65_SIG_LEN} bytes`);
+    }
+    let pqRaw: Buffer;
+    try {
+      pqRaw =
+        typeof effectivePqKey === "string" ? b64uDecode(effectivePqKey) : Buffer.from(effectivePqKey);
+    } catch {
+      throw new ManifestVerificationError("Pinned ML-DSA-65 root public key is invalid base64url");
+    }
+    if (pqRaw.length !== MLDSA65_PK_LEN) {
+      throw new ManifestVerificationError(
+        `Pinned ML-DSA-65 root public key must be ${MLDSA65_PK_LEN} bytes`,
+      );
+    }
+    const pqPub = createPublicKey({
+      key: Buffer.concat([MLDSA65_SPKI_PREFIX, pqRaw]),
+      format: "der",
+      type: "spki",
+    });
+    if (!cryptoVerify(null, canonical, pqPub, pqSigBytes)) {
+      throw new ManifestVerificationError("Manifest ML-DSA-65 signature verification failed");
+    }
   }
 
   if (!Array.isArray(m.keys) || m.keys.length === 0) {
