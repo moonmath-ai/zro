@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0-beta.3] - 2026-12-07
+
+### Changed
+
+- **Post-quantum manifest verification.** Key manifests are now dual-signed with Ed25519 and
+  ML-DSA-65 (FIPS 204), and `zro` enforces both signatures against its pinned root keys.
+
 ### Fixed
 
 - **Background calls under `--e2ee`.** With only a few encryptable models, Claude Code's haiku
