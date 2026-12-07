@@ -2,7 +2,7 @@
 
 This page is for anyone writing their own client instead of using `zro proxy` or `zro <agent> --e2ee`.
 It describes what goes over the wire. [`src/e2ee.ts`](../src/e2ee.ts) is the reference
-implementation (no dependencies beyond `node:crypto`), and
+implementation (Node 24.7+, no dependencies beyond `node:crypto`), and
 [`tests/e2ee.test.ts`](../tests/e2ee.test.ts) checks it against the upstream X-Wing test vector
 and an envelope produced by the Python reference client.
 
@@ -177,7 +177,7 @@ the Anthropic error body on `/v1/messages`.
 
 | HTTP | `code` | Meaning |
 | --- | --- | --- |
-| 400 | `invalid_encryption_envelope` | The outer request isn't the exact shape above, or `kid`, `enc`, `ct` or `_zro_api` is malformed. |
+| 400 | `invalid_encryption_envelope` | The outer request isn't the exact shape above, uses the retired `v1` format, or `kid`, `enc`, `ct` or `_zro_api` is malformed. |
 | 400 | `unknown_encryption_key_id` | `kid` is unknown or retired. Refetch the key list and retry. |
 | 400 | `decryption_failed` | The envelope didn't decrypt, or the inner request isn't a JSON object. |
 | 400 | `encryption_unsupported_model` | The model, or `auto`, doesn't support encryption. |
