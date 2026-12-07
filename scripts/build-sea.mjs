@@ -10,17 +10,17 @@ import { readPackageVersion, repoRoot, sha256File } from "./lib/common.mjs";
 const require = createRequire(import.meta.url);
 const { inject } = require("postject");
 
-const NODE_VERSION = "22.23.5";
+const NODE_VERSION = "24.22.1";
 const FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
 
-// Official Node.js tarballs from https://nodejs.org/dist/v22.23.5/SHASUMS256.txt.
+// Official Node.js tarballs from https://nodejs.org/dist/v24.22.1/SHASUMS256.txt.
 // linux-arm64-musl is omitted: Node.js does not publish that build.
 const NODE_DIST_SHA256 = {
-  "darwin-arm64": "d0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f",
-  "darwin-x64": "d68bf234a07781141dfca61ae4461c24560f70bd53223d76a41529eb02e8554e",
-  "linux-arm64": "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09",
-  "linux-x64": "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8",
-  "linux-x64-musl": "aef6690916d4b4210b55618ea0beeb927d67184257879b1ebec6e309285f3c08",
+  "darwin-arm64": "654ba79de6155647e22321932b45f2a1ccb705976cc337c9b8e278beb085a628",
+  "darwin-x64": "65e450f90a6eaacd5000f611861c4ce65fadc87f813795dc4ed0c0e5f2fca2d4",
+  "linux-arm64": "dbabf7a1cbf947e6059ffad2c27b80041db97dea1e553b62afdee7f13fca336e",
+  "linux-x64": "6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6",
+  "linux-x64-musl": "b83b6d679e4bf1128c8e9e982f3e64cd8badaddf1e38613aa36f93186395f9fa",
 };
 
 export const PLATFORMS = {

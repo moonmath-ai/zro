@@ -1,23 +1,24 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  AEAD_AES_128_GCM,
   MANIFEST_ALG,
   ManifestVerificationError,
   RESP_IV_EXPORT_LABEL,
   RESP_KEY_EXPORT_LABEL,
   b64uDecode,
   b64uEncode,
-  deriveKeyPair,
   encryptResponseFrame,
   keyFingerprint,
   setupBaseR,
-  setupBaseS,
   signManifest,
   verifyManifest,
-  x25519PublicFromPrivate,
+  xwingDecap,
+  xwingPublicFromPrivate,
 } from "../src/e2ee.js";
 import { startE2eeProxy } from "../src/e2ee-proxy.js";
+
+const VECTORS = JSON.parse(readFileSync(new URL("./e2ee-vectors.json", import.meta.url), "utf8"));
 
 function createSignedTestFixture(options?: { kid?: string; models?: string[] }) {
   const { publicKey: rootPubObj, privateKey: rootPrivObj } = generateKeyPairSync("ed25519");
@@ -26,11 +27,11 @@ function createSignedTestFixture(options?: { kid?: string; models?: string[] }) 
   const rootPubB64 = b64uEncode(rootPubRaw);
 
   const serverSk = randomBytes(32);
-  const serverPk = x25519PublicFromPrivate(serverSk);
+  const serverPk = xwingPublicFromPrivate(serverSk);
   const kid = options?.kid ?? "zro-e2ee-test-2026";
   const manifest = signManifest(
     {
-      version: "v1",
+      version: "v2",
       published_at: "2026-01-01T00:00:00Z",
       keys: [
         {
@@ -52,34 +53,27 @@ function createSignedTestFixture(options?: { kid?: string; models?: string[] }) 
   return { rootPubB64, rootPrivRaw, serverSk, serverPk, kid, manifest };
 }
 
-describe("zro-hpke-v1 cryptography", () => {
-  it("matches RFC 9180 Appendix A.1.1 Base Mode vector byte-for-byte", () => {
-    const ikmR = Buffer.from("6db9df30aa07dd42ee5e8181afdb977e538f5e1fec8a06223f33f7013e525037", "hex");
-    const ikmE = Buffer.from("7268600d403fce431561aef583ee1613527cff655c1343f29812e66706df3234", "hex");
-    const r = deriveKeyPair(ikmR);
-    expect(r.sk.toString("hex")).toBe("4612c550263fc8ad58375df3f557aac531d26850903e55a9f23f21d8534e8ac8");
-    expect(r.pk.toString("hex")).toBe("3948cfe0ad1ddb695d780e59077195da6c56506b027329794ab02bca80815c4d");
+describe("zro-hpke-v2 cryptography", () => {
+  it("matches the upstream X-Wing known-answer vector", () => {
+    const v = VECTORS.xwing_kat;
+    const sk = Buffer.from(v.skRm_hex, "hex");
+    expect(xwingPublicFromPrivate(sk).toString("hex")).toBe(v.pkRm_hex);
+    expect(xwingDecap(Buffer.from(v.enc_hex, "hex"), sk).toString("hex")).toBe(v.shared_secret_hex);
+  });
 
-    const info = Buffer.from("4f6465206f6e2061204772656369616e2055726e", "hex");
-    const { enc, ctx: ctxS } = setupBaseS(r.pk, info, { aeadId: AEAD_AES_128_GCM, ikmE });
-    expect(enc.toString("hex")).toBe("37fda3567bdbd628e88668c3c8d7e97d1d1253b6d4ea6d44c150f741f1bf4431");
-
-    const ctxR = setupBaseR(enc, r.sk, info, { aeadId: AEAD_AES_128_GCM });
-    const pt = Buffer.from("4265617574792069732074727574682c20747275746820626561757479", "hex");
-    const aad0 = Buffer.from("436f756e742d30", "hex");
-    const ct0 = ctxS.seal(aad0, pt);
-    expect(ct0.toString("hex")).toBe(
-      "f938558b5d72f1a23810b4be2ab4f84331acc02fc97babc53a52ae8218a355a96d8770ac83d07bea87e13c512a",
-    );
-    expect(ctxR.open(aad0, ct0)).toEqual(pt);
-    expect(ctxS.exportSecret(Buffer.from("54657374436f6e74657874", "hex"), 32).toString("hex")).toBe(
-      "e9e43065102c3836401bed8c3c3c75ae46be1639869391d62c61f1ec7af54931",
-    );
+  it("opens an envelope from the reference client and derives the same response keys", () => {
+    const v = VECTORS.zro_hpke_v2;
+    const sk = Buffer.from(v.sk_s_hex, "hex");
+    expect(xwingPublicFromPrivate(sk).toString("hex")).toBe(v.pk_s_hex);
+    const ctxR = setupBaseR(Buffer.from(v.enc_hex, "hex"), sk, Buffer.from(v.info_utf8));
+    expect(ctxR.open(Buffer.from(v.aad_utf8), Buffer.from(v.ct_hex, "hex")).toString("utf8")).toBe(v.plaintext_utf8);
+    expect(ctxR.exportSecret(RESP_KEY_EXPORT_LABEL, 32).toString("hex")).toBe(v.resp_key_hex);
+    expect(ctxR.exportSecret(RESP_IV_EXPORT_LABEL, 12).toString("hex")).toBe(v.resp_iv_hex);
   });
 
   it("rejects tampered manifests and wrong root public keys", () => {
     const fix = createSignedTestFixture();
-    expect(verifyManifest(fix.manifest, fix.rootPubB64).version).toBe("v1");
+    expect(verifyManifest(fix.manifest, fix.rootPubB64).version).toBe("v2");
 
     const tampered = { ...fix.manifest, supported_models: ["evil-model"] };
     expect(() => verifyManifest(tampered, fix.rootPubB64)).toThrow(ManifestVerificationError);
@@ -151,9 +145,9 @@ describe("built-in local E2EE HTTP proxy", () => {
       const env = isResp
         ? (outer.input as string)
         : ((outer.messages as Array<{ content: string }>)[0]).content;
-      expect(env.startsWith(`zro-hpke:v1:${fix.kid}:`)).toBe(true);
+      expect(env.startsWith(`zro-hpke:v2:${fix.kid}:`)).toBe(true);
       const [, , kid, encB64, ctB64] = env.split(":");
-      const ctxR = setupBaseR(b64uDecode(encB64), fix.serverSk, Buffer.from(`zro-hpke-v1:${kid}`));
+      const ctxR = setupBaseR(b64uDecode(encB64), fix.serverSk, Buffer.from(`zro-hpke-v2:${kid}`));
       const inner = JSON.parse(ctxR.open(Buffer.from("req"), b64uDecode(ctB64)).toString("utf8")) as Record<string, unknown>;
       const respKey = ctxR.exportSecret(RESP_KEY_EXPORT_LABEL, 32);
       const respIv = ctxR.exportSecret(RESP_IV_EXPORT_LABEL, 12);
@@ -333,7 +327,7 @@ describe("built-in local E2EE HTTP proxy", () => {
 
       for (const wire of seenWireBodies) {
         expect(wire).not.toContain(secret);
-        expect(wire).toContain("zro-hpke:v1:");
+        expect(wire).toContain("zro-hpke:v2:");
       }
     } finally {
       await proxy.close();

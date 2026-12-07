@@ -52,7 +52,7 @@ zro status                # connection, installed tools, last session, usage
 
 ## Installation
 
-- **Requirements:** Node.js 22 or later on macOS, Linux, or Windows.
+- **Requirements:** Node.js 24.7 or later on macOS, Linux, or Windows.
 - **Install:** `npm install --global @moonmath-ai/zro` (also `pnpm add --global @moonmath-ai/zro`).
 - **Upgrade:** `zro update` or `zro install --upgrade`
   `zro install <tool> --upgrade` or `zro install claude@2.1.105` /
@@ -122,7 +122,8 @@ ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example \
 Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
 are encrypted on the GPU nodes and decrypted only on your machine. Gateways and load balancers
 in between see ciphertext both ways. A local proxy does the work:
-it encrypts each request with HPKE (RFC 9180) to the GPU fleet's key and decrypts the reply,
+it encrypts each request with HPKE (RFC 9180) and the post-quantum hybrid X-Wing key exchange
+(ML-KEM-768 + X25519) to the GPU fleet's key and decrypts the reply,
 streamed or not. Model names and token usage stay readable for routing and billing.
 
 The proxy fetches Zro's encryption keys from `/.well-known/zro-encryption-keys.json` and checks

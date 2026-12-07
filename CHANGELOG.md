@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Post-quantum encrypted prompts.** End-to-end encryption now uses the X-Wing hybrid key
+  exchange (ML-KEM-768 + X25519) as protocol `zro-hpke-v2`. The X25519-only `v1` protocol from
+  `0.5.0-beta.1` is retired and no longer works; update to use `--e2ee` or `zro proxy`.
+- **Node.js 24.7 or later is required** for the npm package; ML-KEM comes from Node's built-in
+  crypto. Release binaries now embed Node 24.
+
 ## [0.5.0-beta.1] - 2026-12-03
 
 ### Added
