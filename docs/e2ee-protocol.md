@@ -34,23 +34,32 @@ routes and bills on `model` and `usage`, which stay readable.
     }
   ],
   "supported_models": ["deepseek-v4.1-flash", "glm-5.3"],
-  "signature": { "alg": "Ed25519", "root_kid": "<root key id>", "sig": "<unpadded base64url, 64 bytes>" }
+  "signature": { "alg": "Ed25519", "root_kid": "<root key id>", "sig": "<unpadded base64url, 64 bytes>" },
+  "pq_signature": { "alg": "ML-DSA-65", "root_kid": "<pq root key id>", "sig": "<unpadded base64url, 3309 bytes>" }
 }
 ```
 
 Before using any key:
 
-1. Remove `signature`, serialize the rest as canonical JSON (object keys sorted by their UTF-8
-   bytes, no whitespace, strings and numbers as `JSON.stringify` writes them), and verify
-   `signature.sig` as an Ed25519 signature over those bytes with the pinned root public key:
+1. Remove `signature` and `pq_signature`, serialize the rest as canonical JSON (object keys sorted
+   by their UTF-8 bytes, no whitespace, strings and numbers as `JSON.stringify` writes them), and
+   verify **both** `signature.sig` (Ed25519) and `pq_signature.sig` (ML-DSA-65) over those bytes
+   with the pinned root public keys:
+
+   - Ed25519 (32 bytes, unpadded base64url):
 
    ```text
    7qLRrP9MviWLHYg7pS9rFoHLsfXlxUK7GXUB7xX1MRY
    ```
 
-   This is unpadded base64url of the raw 32-byte key. It is also published in the DNSSEC-signed
-   TXT record `_zro-e2ee.zro.moonmath.ai`. Pin it in your client. Don't fetch it at runtime from
-   the same host as the manifest.
+   - ML-DSA-65 (1952 bytes, unpadded base64url; SHA-256 `5689a54f30e1e854f4afed2666dda3f87fb3ab796ac06058d5aa65528a767b99`):
+
+   ```text
+   MNfkVA-IFk8x-eSuM2hhfdVslPMHi4iAMdd2SX8H2jNubRsHJqtvuGEkPsFIocdHwzVDRQJwdNqEHj07Ru4NxeXWN_pSbSsHUqaqyXOtiRMcopNFrmTKsVKIhT7KGbR1PttOqlTequLq6hBR2nRQcsDut_q98CqTfc4VW3OmOkejCu_TRygv20qWgZ2ztTVcXMZdhuhcSA1cru2ZLOzw0beenzNdU4HQwNA6tkNGwgMrJF9gTmDENQLa95655ofx5tYtH21fhRxcgGBemNqrBWURqXSvtN3hP4FkrLP1LpOI9LUH0CFtyU-sdSF1BUIgITneDN-2VQhaLqFPZEWsN3ib7zRxyq8wNs8nnSd66RPGOIw76rn2ik4C_xYNy-dNiyy59ST_qeb-hQdcsrFpZgKJXt_a2ATgoxn61Nen2tm3yjXjZ-cyLVyg-azyCkhdxzerC38FFe3snIkru856PwJH4cL56aAi38mIKz7wynLZWbl3s69keNLMwBT1P0W8otldsbu5wz1ZkpOi6oUqyzuJBnPtw_mREpcR-UbuKgwWaa1dnwCA62YQ3DBMqkKMM9jZwYJIuhYhPmKCgCi8wfEPf08cPy7Wr9UI19v1-CUz2JunMFPB6Pxs8FKfZ15tmsujq_HHINse2hfhDiJaVLsL8zxIeClUpNX774oxJeAJgApxHRAGKxBH4JABfLxUpqvGCn4fwHJa6h8xiDtr3t0zbBSy0WFdXOJzHGk0-ZiaEezErOxTiNb3tylqVIFiuGGTdnDk4dBjFF6KElUs6ElH15WcyisL6TmQkK8R1_xGJ1Cc_eTsGBLRi0GmzrqacSet7DO-oR2je9LqLTEUVIX7iB8ZjsbUKid_kPRMdmnQaJOU5YpfvQX_Rt1DlbpUYwij4QGAEBTIMp6hx606l8ce6FfQph0SpxqnbtvIg3tIZY6EMoscbCp8QAimaiy-4fBzVTrpjkOb_jZ6L1KWR0oLFh1YFwgtMXY_2tCNKaCaHvGHa1ampjA6FgOV_2H5kuk85pIUR77LDPOAIgIle4XzuDBnd6CzLBvJXlGW-fPuT0kQfOPUwWWcZZAnDwaLcGY-SSd1AMc8BiiDqS23wSUWdYnbCiCwF1MhBzjzpSogWT9Ee7j72VqEAs9wFr5ZbH6ZdM2aGQnZGlWQQO7qr6HlhU18Z4FIIAa0_PDc6ubLv6_barLlKOiMHOSZ0K8uuHPDMEfoaKeApVZYoaS583QA_ZhXrIYv4QM-oxYGLu0EAxodQPu7C9PMeHI2wOcYZGROHX1U5HDw8i1D_jj8hiEBI5GI7dbUOGpuIUdhrxUUZMKGoLB1Ytk_Kwbj_1CChlj0LuBYvlFZNg2A5jT91ASpPt7cRKr3TqRBUBDXVqSBRUzU0DgYRaFgw1FBO40Kv1WfUfYpOoAQ-BhYZp5q9SVYWLAutPu5Q4QDodEAp2yfd0tCY3hesWf_RXhDH7ky6eILbl4R8Lb9AJH39EcJqkQYrcx3xzCJQHm1UH6klE0sTfzg_826j_Sgda7n6DRFQlu_Mb_7JlYY0wyzGTrwU-435gQhDSjLFKfZ97CAOrY-d-hAub4KeAVnqWowL7MNvo5GPLyOLHaSoGGweU53wMufQD739CibsNS1EIJ14iS8sWQou2p8keULmlmDCya5uEhgCBLz7G0qOuAnFnVzpvOZxTTQ-qNN2bJXTqYIXymq64-mODgg3IhdII3JttiW7lDu1Q5rQ0eBD_5K9vRYYF63BnpiAZnKiRWUYDx8NSe0bM-D-0nkh6dsfM5I5Yxfg_SJdOvCWOj3P2vIaFvRY8VQ1_9PqoKFDui9lBxPaCRZH0RqsZn5l1CXL237fBf9AS2gS1572Z-wuZvWw1sL4QDdrgOCCkR1xcukGMw4CoUQgtE3kle6I_ZwHCOyTmiIlNkTWwpXXDsE0HBjrVGLxPJQ92mbiPtjZBs7dhEePk68FBXU-dnvgr_kGFM4r6Y_tw7cYULv5QC9KFMHKdocchLuz48Es-T4UTzbP5vN6a1-hJ-8Z-ld3ugUNuWP_vXPKy-GbtiSsaav2cR3trHB9-BUIjecmDaqCU8RsqFSNyTXblFjC0DWYl5eewLQhhhZworLnN4E28rkyqOBKGjhS9QC3V4EpaFfeLWVT5jlzOJc084zTlqmddguo2BFkuFpK_2O9iYUKznXhyYp33dnCJimIZWAKkMJpzXgMxL2KH-YAnngSIDFEQbtVGUw_bwSRK3ublTlsrBZbQkjyzN-1jktzONkrht3mnCGhkXmvGeAKE8VarZjbArUu5uVJQsn5lUBKG5YwtQxBH0DbCN-alw6hBBh3C1Fy_5VcG4I2gfFHJppBXYjoItXfwV-B-zybNRefxYVvh7_3UEspv-MABiIXGqJG4bH3lHmlFIyWmowF2G-yhu7WDu7FRBsHNehnHTch9Ij7ygPL-2DEOeYc58BfEJvXULL5YDP60dFU7b94CjMc0f1tna0m4lE4e9BPrTTNGLh1d6zGqXR3hXecJek04ZhN264tDmbEWubQv5gVUvig0fIj3FB6EB5i3oLYsX7ogYS-4NuFY80BFZccfsE5VIDNuKrOce9LL04_cw
+   ```
+
+   Both are also referenced in the DNSSEC-signed TXT record `_zro-e2ee.zro.moonmath.ai`. Pin them
+   in your client. Don't fetch them at runtime from the same host as the manifest.
 2. Require `version == "v2"`. For every key, require `alg` as above, a 1216-byte `public_key`, a
    matching `fingerprint`, and a `kid` with no `:` or `;`.
 3. Use the first key with `status == "active"` whose `not_before`/`not_after` window includes now.
