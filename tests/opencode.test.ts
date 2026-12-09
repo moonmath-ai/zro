@@ -40,6 +40,24 @@ describe("OpenCode adapter", () => {
       .join("\n");
     expect(copied).not.toContain("do-not-copy");
   });
+
+  it("lists only live catalog models even when the user config or models.dev has retired ones", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-opencode-home-"));
+    const userRoot = path.join(home, "config", "opencode");
+    await fs.mkdir(userRoot, { recursive: true });
+    await fs.writeFile(
+      path.join(userRoot, "opencode.json"),
+      JSON.stringify({ provider: { zro: { models: { "retired-model": {} } } } }),
+    );
+
+    const plan = await opencodeTool.launch(
+      context(home, path.join(home, "session"), { XDG_CONFIG_HOME: path.join(home, "config") }),
+    );
+
+    const configFile = plan.files?.find((file) => path.basename(file.path) === "opencode.json");
+    const config = JSON.parse(String(configFile!.contents)) as Record<string, any>;
+    expect(config.provider.zro.whitelist.sort()).toEqual(TEST_MODELS.map((model) => model.id).sort());
+  });
 });
 
 function context(homeDir: string, tempDir: string, env: NodeJS.ProcessEnv = {}): LaunchContext {

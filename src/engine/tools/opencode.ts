@@ -121,6 +121,7 @@ function openAiCompatibleProvider(
       baseURL: baseUrl,
       apiKey: useEnvReference ? `{env:${ZRO_ENV_KEY}}` : apiKey
     },
-    models
+    models,
+    whitelist: modelSpecs.map((model) => model.id)
   };
 }
