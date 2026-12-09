@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Tools
+
+- **DeepSeek Harness support.** `zro install dsh` (aliases `deepseek` and
+  `deepseek-harness`) launches the DeepSeek Harness web profile with isolated config, Zro
+  models, and MCP.
+
 ## [0.5.0-beta.3] - 2026-12-07
 
 ### Changed
