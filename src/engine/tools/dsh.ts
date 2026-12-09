@@ -79,7 +79,7 @@ export function buildDshPatch(
     }
   ];
 
-  if (!options.noAuth) {
+  if (!options.noAuth || options.mcpUrl) {
     const authorization = new YAML.Scalar(`"Bearer " + process.env.${ZRO_ENV_KEY}`);
     authorization.tag = "!!js";
     entries.push({
@@ -91,7 +91,7 @@ export function buildDshPatch(
             transport: "streamable-http",
             serverName: DSH_MCP_SERVER_NAME,
             url: options.mcpUrl ?? MCP_URL,
-            headers: { Authorization: authorization }
+            ...(options.noAuth ? {} : { headers: { Authorization: authorization } })
           }
         }
       ]
