@@ -14,7 +14,7 @@ if (!apiKey || apiKey === "ci-fake-key") {
 }
 const zroBin = process.env.ZRO_BIN || "zro";
 const reportPath = process.env.ZRO_REPORT || path.resolve("artifacts/zro-models-report.json");
-const supportedHarnesses = ["claude", "codex", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
+const supportedHarnesses = ["claude", "codex", "dsh", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
 const requestedHarness = process.argv[2] || "all";
 if (requestedHarness !== "all" && !supportedHarnesses.includes(requestedHarness)) {
   throw new Error(`Unknown harness ${requestedHarness}. Expected one of: ${supportedHarnesses.join(", ")}`);
@@ -64,6 +64,7 @@ try {
   const clientCommands = {
     claude: ["claude", "--version"],
     codex: ["codex", "--version"],
+    dsh: ["dsh", "--version"],
     grok: ["grok", "--version"],
     kilo: ["kilo", "--version"],
     omp: ["omp", "--version"],
@@ -257,6 +258,25 @@ try {
     passed("Oh My Pi loads every Zro model with isolated state and update checks disabled");
   }
 
+  if (harnesses.includes("dsh")) {
+    const dshConfig = run(
+      zroBin,
+      ["launch", "dsh", "--model", selectedId, "--", "--dump-config"],
+      "DeepSeek Harness composed config"
+    );
+    assert.match(dshConfig, new RegExp(`^\\s+provider: ${PROVIDER_ID}\\n\\s+model: ${escapeRegExp(selectedId)}$`, "m"));
+    for (const model of zroCatalog.models) {
+      assert.match(dshConfig, new RegExp(`^\\s+- id: ${escapeRegExp(model.id)}$`, "m"), `DeepSeek Harness omitted Zro model ${model.id}`);
+    }
+    assert.match(dshConfig, /^\s+url: https:\/\/zro\.moonmath\.ai\/mcp\/zro$/m);
+    assert.ok(!dshConfig.includes(apiKey), "DeepSeek Harness config contains the API key");
+    assert.ok(
+      dshConfig.includes(`${path.sep}zro${path.sep}sessions${path.sep}session-`),
+      "DeepSeek Harness loaded a patch outside the zro session"
+    );
+    passed("DeepSeek Harness loads every Zro model and the Zro MCP server from an isolated profile");
+  }
+
   if (harnesses.includes("pi")) {
     const piOutput = run(
       zroBin,
@@ -438,6 +458,10 @@ function run(command, args, label) {
     );
   }
   return result.stdout.trim();
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function firstNonEmptyLine(value) {
