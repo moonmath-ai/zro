@@ -182,6 +182,7 @@ export function buildKiloConfigOverlay(
           apiKey: `{env:${ZRO_ENV_KEY}}`,
         },
         models,
+        whitelist: Object.keys(models),
       },
     },
     ...(noAuth && !mcpUrl ? {} : {

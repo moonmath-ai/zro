@@ -149,6 +149,7 @@ describe("Kilo Code adapter", () => {
 
     const models = overlay.provider[PROVIDER_ID].models;
     expect(Object.keys(models).sort()).toEqual(TEST_MODELS.map((model) => model.id).sort());
+    expect(overlay.provider[PROVIDER_ID].whitelist.sort()).toEqual(TEST_MODELS.map((model) => model.id).sort());
     for (const model of TEST_MODELS) {
       expect(models[model.id]).toEqual({
         name: model.displayName,
