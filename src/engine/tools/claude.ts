@@ -15,7 +15,12 @@ export const claudeTool: ToolModule = {
   id: "claude",
   label: "Claude Code",
   async launch(ctx) {
-    const configDir = claudeConfigDir(ctx.homeDir, ctx.env);
+    // E2EE launches point at a per-launch loopback proxy. Their own subdir keeps a plain launch
+    // from redirecting an E2EE session's respawned workers to the gateway in plaintext (and the
+    // reverse); once the proxy is gone those workers fail closed on the dead port.
+    const configDir = ctx.e2ee
+      ? path.join(claudeConfigDir(ctx.homeDir, ctx.env), "e2ee")
+      : claudeConfigDir(ctx.homeDir, ctx.env);
     const mcpConfigPath = path.join(configDir, "mcp.json");
     const settingsPath = path.join(configDir, "settings.json");
     if (!ctx.models.some((model) => model.id === ctx.model)) {
@@ -36,7 +41,7 @@ export const claudeTool: ToolModule = {
         claudeModelId(ctx.model, claudeSpecFor(ctx.model, ctx.models), sessionBudget),
         "--managed-settings",
         buildClaudeManagedSettingsArg(ctx.models, aliasPlan),
-        ...(ctx.noAuth ? [] : ["--mcp-config", mcpConfigPath]),
+        ...(ctx.noAuth && !ctx.mcpUrl ? [] : ["--mcp-config", mcpConfigPath]),
         "--settings",
         settingsPath,
         ...ctx.extraArgs
@@ -57,14 +62,14 @@ export const claudeTool: ToolModule = {
         DO_NOT_TRACK: "1"
       },
       files: [
-        ...(ctx.noAuth ? [] : [{
+        ...(ctx.noAuth && !ctx.mcpUrl ? [] : [{
           path: mcpConfigPath,
           contents: jsonSerializer.stringify({
             mcpServers: {
               zro: {
                 type: "http",
                 url: ctx.mcpUrl,
-                headers: { Authorization: `Bearer ${ctx.apiKey}` }
+                ...(ctx.noAuth ? {} : { headers: { Authorization: `Bearer ${ctx.apiKey}` } })
               }
             }
           }),
@@ -157,8 +162,10 @@ function resolveClaudeAliases(
   let cursor = 0;
   for (const slot of CLAUDE_MODEL_ALIAS_SLOTS) {
     if (dropped.has(slot) || mapping[slot]) continue;
-    if (cursor >= fillCandidates.length) break;
-    mapping[slot] = fillCandidates[cursor++].id;
+    // Once the catalog runs out (an --e2ee launch offers only the few encryptable models), reuse
+    // the selection: an empty slot sends Claude Code's background calls to a built-in Anthropic
+    // model the gateway rejects.
+    mapping[slot] = cursor < fillCandidates.length ? fillCandidates[cursor++].id : selectedModel;
   }
   // A slot is only seated when its model is representable in this catalog: the
   // env writer cannot emit a value for a model the catalog does not carry, and

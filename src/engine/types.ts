@@ -13,6 +13,8 @@ export interface LaunchContext {
   inferenceBaseUrl: string;
   mcpUrl: string;
   noAuth: boolean;
+  /** Inference goes through this launch's local E2EE proxy. */
+  e2ee?: boolean;
   env: NodeJS.ProcessEnv;
   model: string;
   models: readonly ZroModel[];

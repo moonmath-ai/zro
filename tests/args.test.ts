@@ -107,6 +107,19 @@ describe("the direct command language", () => {
     expect(() => parseArgs(["claude", "--alias"])).toThrow("needs a value");
   });
 
+  it("maps update to a zro self-upgrade", () => {
+    expect(parseArgs(["update"])).toEqual({
+      command: "install",
+      upgrade: true
+    });
+    expect(parseArgs(["update", "--version", "0.3.0"])).toEqual({
+      command: "install",
+      upgrade: true,
+      version: "0.3.0"
+    });
+    expect(() => parseArgs(["update", "claude"])).toThrow("Unexpected argument for install: claude");
+  });
+
   it("parses install, upgrade, and pinned harness versions", () => {
     expect(parseArgs(["install", "claude@2.1.105"])).toEqual({
       command: "install",
@@ -190,5 +203,50 @@ describe("alternate inference endpoint arguments", () => {
       .toThrow("Use an http(s) URL");
     expect(() => parseArgs(["claude", "--inference-url"]))
       .toThrow("--inference-url needs a value");
+  });
+});
+
+describe("E2EE arguments and proxy command", () => {
+  it("parses --e2ee and --e2ee-root-pubkey on tool launch and again", () => {
+    expect(parseArgs(["pi", "--e2ee", "--e2ee-root-pubkey", "root123"])).toMatchObject({
+      command: "launch",
+      tool: "pi",
+      e2ee: true,
+      e2eeRootPubkey: "root123",
+    });
+    expect(parseArgs(["again", "--e2ee", "--e2ee-root-pubkey=root456"])).toMatchObject({
+      command: "again",
+      e2ee: true,
+      e2eeRootPubkey: "root456",
+    });
+  });
+
+  it("parses proxy command options and rejects invalid ports or extra args", () => {
+    expect(parseArgs(["proxy"])).toEqual({
+      command: "proxy",
+      host: "127.0.0.1",
+      port: 8787,
+      output: "human",
+    });
+    expect(parseArgs([
+      "proxy",
+      "--host",
+      "127.0.0.1",
+      "-p",
+      "9999",
+      "--inference-url=https://gateway.example/v1",
+      "--e2ee-root-pubkey",
+      "root789",
+      "--json",
+    ])).toEqual({
+      command: "proxy",
+      host: "127.0.0.1",
+      port: 9999,
+      inferenceUrl: "https://gateway.example",
+      e2eeRootPubkey: "root789",
+      output: "json",
+    });
+    expect(() => parseArgs(["proxy", "--port", "70000"])).toThrow("Invalid port");
+    expect(() => parseArgs(["proxy", "extra"])).toThrow("Unexpected argument for proxy");
   });
 });

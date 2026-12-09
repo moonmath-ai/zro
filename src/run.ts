@@ -4,7 +4,6 @@ import {
   generateKeyPairSync,
   privateDecrypt,
 } from "node:crypto";
-import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -36,6 +35,13 @@ import { piTool } from "./engine/tools/pi.js";
 import { primeTool } from "./engine/tools/prime.js";
 import type { LaunchPlan, SpawnProcess, ToolId, ToolModule } from "./engine/types.js";
 import { parseArgs } from "./args.js";
+import {
+  fetchAndVerifyManifest,
+  resolveE2eeRootPubkey,
+  selectActiveKey,
+  supportedE2eeModels,
+} from "./e2ee.js";
+import { startE2eeProxy, type RunningE2eeProxy } from "./e2ee-proxy.js";
 import { isNoAuth, resolveControlPlaneRoot, resolveInference, resolveMcpUrl } from "./endpoints.js";
 import { describeTool } from "./catalog.js";
 import { commandExists, ensureHarnessInstalled, install } from "./install.js";
@@ -50,6 +56,7 @@ import {
 import type { CliRequest, RunIo } from "./types.js";
 import { spawnCommand } from "./process.js";
 import { banner, chooseConnectMethod, chooseInstall, chooseTool, helpText, isTty, modelName, promptLine, theme } from "./ui.js";
+import { readInstalledPackageVersion } from "./version.js";
 
 const tools: Record<ToolId, ToolModule> = {
   claude: claudeTool,
@@ -67,9 +74,10 @@ const tools: Record<ToolId, ToolModule> = {
   prime: primeTool
 };
 
-const PACKAGE_VERSION = (
-  JSON.parse(fsSync.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }
-).version;
+declare const __ZRO_VERSION__: string | undefined;
+
+// The single-executable build replaces __ZRO_VERSION__. The npm build reads package.json.
+const PACKAGE_VERSION = typeof __ZRO_VERSION__ === "string" ? __ZRO_VERSION__ : readInstalledPackageVersion();
 
 export async function run(argv: string[], io: RunIo = defaultIo()): Promise<number> {
   let request: CliRequest;
@@ -98,6 +106,7 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
   if (request.command === "logout") return logout(request.output, io, env);
   if (request.command === "status") return status(request, io, env, colors);
   if (request.command === "models") return models(request, io, env, colors);
+  if (request.command === "proxy") return proxyCommand(request, io, env, colors);
   if (request.command === "feedback") return feedback(request, io, env, colors);
 
   if (request.command === "home") {
@@ -137,6 +146,8 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
       aliases: request.aliases,
       inferenceUrl: request.inferenceUrl,
       noAuth: request.noAuth,
+      ...(request.e2ee ? { e2ee: true } : {}),
+      ...(request.e2eeRootPubkey !== undefined ? { e2eeRootPubkey: request.e2eeRootPubkey } : {}),
     };
   }
 
@@ -154,7 +165,7 @@ async function launch(
   let mcpUrl: string;
   try {
     inference = resolveInference(env, request.inferenceUrl, noAuth);
-    mcpUrl = resolveMcpUrl(env);
+    mcpUrl = noAuth ? env.ZRO_MCP_URL || "" : resolveMcpUrl(env);
   } catch (error) {
     io.stderr.write(`${messageOf(error)}\n`);
     return 1;
@@ -248,72 +259,162 @@ async function launch(
     modelAliases[slot] = modelId;
   }
 
-  const tempRoot = path.join(env.XDG_CACHE_HOME || path.join(io.homeDir, ".cache"), "zro", "sessions");
-  const tempDir = path.join(tempRoot, `session-${process.pid}-${Date.now()}`);
-  let plan: LaunchPlan;
-  try {
-    plan = await tools[request.tool].launch({
-      apiKey: key.apiKey,
-      apiKeySource: key.source,
-      inferenceRoot: inference.root,
-      inferenceBaseUrl: inference.baseUrl,
-      mcpUrl,
-      noAuth,
-      env,
-      model,
-      models: catalog.models,
-      extraArgs: request.extraArgs,
-      modelAliases,
-      homeDir: io.homeDir,
-      cwd: io.cwd,
-      tempDir,
-      platform: io.platform ?? process.platform,
-      stdin: io.stdin,
-      stdout: io.stdout,
-      stderr: io.stderr
-    });
-  } catch (error) {
-    io.stderr.write(`${messageOf(error)}\n`);
-    await fs.rm(tempDir, { recursive: true, force: true });
+  const e2eeEnabled = request.e2ee === true || env.ZRO_E2EE === "1";
+  let e2eeRootPubkey: string | undefined;
+  let e2eePreviewInfo: { kid: string; upstream: string } | undefined;
+  let launchModels = catalog.models;
+  if (e2eeEnabled && request.tool === "codex-app") {
+    // The desktop app outlives this process, so it would keep a dead local proxy URL.
+    io.stderr.write("--e2ee is not supported for codex-app. Run `zro proxy` and point the app at it instead.\n");
     return 1;
   }
+  if (e2eeEnabled) {
+    try {
+      e2eeRootPubkey = resolveE2eeRootPubkey(request.e2eeRootPubkey, env);
+      const manifest = await fetchAndVerifyManifest(inference.root, e2eeRootPubkey, io.fetch);
+      const activeKey = selectActiveKey(manifest);
+      const supported = supportedE2eeModels(manifest);
+      if (supported.size > 0) {
+        const targets = [model, ...Object.values(modelAliases ?? {}).filter(Boolean)];
+        for (const target of targets) {
+          const normalized = target.replace(/^zro\//, "");
+          if (!supported.has(normalized)) {
+            io.stderr.write(
+              `Model "${target}" does not support --e2ee (supported: ${Array.from(supported).join(", ")}). Agent was not started.\n`,
+            );
+            return 1;
+          }
+        }
+        // Offer only encryptable models, so Claude's auto-filled tier aliases and in-agent model
+        // switches can't pick one the gateway rejects.
+        launchModels = catalog.models.filter((m) => supported.has(m.id.replace(/^zro\//, "")));
+      }
+      e2eePreviewInfo = { kid: activeKey.kid, upstream: inference.root };
+    } catch (error) {
+      io.stderr.write(`E2EE initialization failed: ${messageOf(error)} Agent was not started.\n`);
+      return 1;
+    }
+  }
+
+  const tempRoot = path.join(env.XDG_CACHE_HOME || path.join(io.homeDir, ".cache"), "zro", "sessions");
+  const tempDir = path.join(tempRoot, `session-${process.pid}-${Date.now()}`);
 
   if (request.dryRun) {
-    printPreview(plan, request.output, io, key.apiKey, colors, catalog.models);
+    const dryInference = e2eeEnabled
+      ? { root: "http://127.0.0.1:0", baseUrl: "http://127.0.0.1:0/v1" }
+      : inference;
+    let plan: LaunchPlan;
+    try {
+      plan = await tools[request.tool].launch({
+        apiKey: key.apiKey,
+        apiKeySource: key.source,
+        inferenceRoot: dryInference.root,
+        inferenceBaseUrl: dryInference.baseUrl,
+        mcpUrl,
+        noAuth,
+        ...(e2eeEnabled ? { e2ee: true } : {}),
+        env,
+        model,
+        models: launchModels,
+        extraArgs: request.extraArgs,
+        modelAliases,
+        homeDir: io.homeDir,
+        cwd: io.cwd,
+        tempDir,
+        platform: io.platform ?? process.platform,
+        stdin: io.stdin,
+        stdout: io.stdout,
+        stderr: io.stderr
+      });
+    } catch (error) {
+      io.stderr.write(`${messageOf(error)}\n`);
+      await fs.rm(tempDir, { recursive: true, force: true });
+      return 1;
+    }
+    printPreview(plan, request.output, io, key.apiKey, colors, catalog.models, e2eePreviewInfo);
     await fs.rm(tempDir, { recursive: true, force: true });
     return 0;
   }
 
   if (!noAuth && !await verifyApiKey(key.apiKey, io, env, inference.root)) {
-    await fs.rm(tempDir, { recursive: true, force: true });
     return 1;
   }
 
+  let e2eeProxy: RunningE2eeProxy | undefined;
   try {
-    await writePreferences(
-      { homeDir: io.homeDir, env },
-      { lastTool: request.tool, lastModel: model, updatedAt: new Date().toISOString() }
-    );
-  } catch (error) {
-    if (request.output === "human") {
-      io.stderr.write(`Could not remember this session: ${messageOf(error)}\n`);
+    if (e2eeEnabled && e2eeRootPubkey) {
+      try {
+        e2eeProxy = await startE2eeProxy({
+          upstream: inference.root,
+          rootPubkey: e2eeRootPubkey,
+          fetch: io.fetch,
+        });
+      } catch (error) {
+        io.stderr.write(`E2EE proxy failed to start: ${messageOf(error)} Agent was not started.\n`);
+        return 1;
+      }
     }
-  }
-  if (request.output === "human" && isTty(io.stdout)) {
-    io.stdout.write(
-      `${colors.accent("◆")} ${colors.strong(describeTool(request.tool).name)}  ` +
-      `${colors.muted(`${modelName(model, catalog.models)} · ${model}`)}\n` +
-      `${colors.muted(`  ${compactPath(io.cwd, io.homeDir)}`)}\n\n`
-    );
-  }
 
-  try {
-    await writeLaunchFiles(plan);
-    return await spawnPlan(plan, io, env);
-  } catch (error) {
-    io.stderr.write(`Could not open ${plan.label}: ${messageOf(error)}\n`);
-    return 1;
+    const activeInference = e2eeProxy
+      ? { root: e2eeProxy.root, baseUrl: e2eeProxy.baseUrl }
+      : inference;
+
+    let plan: LaunchPlan;
+    try {
+      plan = await tools[request.tool].launch({
+        apiKey: key.apiKey,
+        apiKeySource: key.source,
+        inferenceRoot: activeInference.root,
+        inferenceBaseUrl: activeInference.baseUrl,
+        mcpUrl,
+        noAuth,
+        ...(e2eeEnabled ? { e2ee: true } : {}),
+        env,
+        model,
+        models: launchModels,
+        extraArgs: request.extraArgs,
+        modelAliases,
+        homeDir: io.homeDir,
+        cwd: io.cwd,
+        tempDir,
+        platform: io.platform ?? process.platform,
+        stdin: io.stdin,
+        stdout: io.stdout,
+        stderr: io.stderr
+      });
+    } catch (error) {
+      io.stderr.write(`${messageOf(error)}\n`);
+      return 1;
+    }
+
+    try {
+      await writePreferences(
+        { homeDir: io.homeDir, env },
+        { lastTool: request.tool, lastModel: model, updatedAt: new Date().toISOString() }
+      );
+    } catch (error) {
+      if (request.output === "human") {
+        io.stderr.write(`Could not remember this session: ${messageOf(error)}\n`);
+      }
+    }
+    if (request.output === "human" && isTty(io.stdout)) {
+      const e2eeBadge = e2eeProxy ? `  ${colors.good(`E2EE (${e2eeProxy.kid})`)}` : "";
+      io.stdout.write(
+        `${colors.accent("◆")} ${colors.strong(describeTool(request.tool).name)}  ` +
+        `${colors.muted(`${modelName(model, catalog.models)} · ${model}`)}${e2eeBadge}\n` +
+        `${colors.muted(`  ${compactPath(io.cwd, io.homeDir)}`)}\n\n`
+      );
+    }
+
+    try {
+      await writeLaunchFiles(plan);
+      return await spawnPlan(plan, io, env);
+    } catch (error) {
+      io.stderr.write(`Could not open ${plan.label}: ${messageOf(error)}\n`);
+      return 1;
+    }
   } finally {
+    await e2eeProxy?.close().catch(() => {});
     await removeSessionDir(tempDir, io);
   }
 }
@@ -1062,13 +1163,79 @@ async function feedback(
   return 0;
 }
 
+async function proxyCommand(
+  request: Extract<CliRequest, { command: "proxy" }>,
+  io: RunIo,
+  env: NodeJS.ProcessEnv,
+  colors: ReturnType<typeof theme>,
+): Promise<number> {
+  let upstream: string;
+  let rootPubkey: string;
+  try {
+    upstream = resolveInference(env, request.inferenceUrl, false).root;
+    rootPubkey = resolveE2eeRootPubkey(request.e2eeRootPubkey, env);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
+    return 1;
+  }
+
+  let proxy: RunningE2eeProxy;
+  try {
+    proxy = await startE2eeProxy({
+      host: request.host,
+      port: request.port,
+      upstream,
+      rootPubkey,
+      fetch: io.fetch,
+    });
+  } catch (error) {
+    io.stderr.write(`Could not start E2EE proxy: ${messageOf(error)}\n`);
+    return 1;
+  }
+
+  if (request.output === "json") {
+    io.stdout.write(`${JSON.stringify({
+      url: proxy.root,
+      baseUrl: proxy.baseUrl,
+      upstream,
+      kid: proxy.kid,
+      supportedModels: Array.from(proxy.supportedModels),
+    }, null, 2)}\n`);
+  } else {
+    io.stdout.write(
+      `${banner(colors)}\n\n` +
+      `${colors.good("◆")} ${colors.strong("E2EE local proxy listening")}  ${colors.accent(proxy.root)}\n` +
+      `  Upstream   ${upstream}\n` +
+      `  Active kid ${proxy.kid}\n` +
+      (proxy.supportedModels.size > 0
+        ? `  Models     ${Array.from(proxy.supportedModels).join(", ")}\n`
+        : "") +
+      `\n${colors.muted(`Point OpenAI clients at ${proxy.baseUrl} and Anthropic clients at ${proxy.root}. Press Ctrl-C to stop.`)}\n`,
+    );
+  }
+
+  await new Promise<void>((resolve) => {
+    const onStop = () => {
+      process.off("SIGINT", onStop);
+      process.off("SIGTERM", onStop);
+      resolve();
+    };
+    process.once("SIGINT", onStop);
+    process.once("SIGTERM", onStop);
+  });
+
+  await proxy.close();
+  return 0;
+}
+
 function printPreview(
   plan: LaunchPlan,
   output: "human" | "json",
   io: RunIo,
   secret: string,
   colors: ReturnType<typeof theme>,
-  models: readonly ZroModel[]
+  models: readonly ZroModel[],
+  e2ee?: { kid: string; upstream: string },
 ): void {
   const safeEnv = Object.fromEntries(
     Object.entries(plan.env ?? {}).map(([key, value]) => [key, redact(key, value, secret)])
@@ -1079,7 +1246,8 @@ function printPreview(
     command: plan.command,
     args: plan.args,
     environment: safeEnv,
-    files: (plan.files ?? []).map((file) => ({ path: file.path, persistent: Boolean(file.persistent) }))
+    files: (plan.files ?? []).map((file) => ({ path: file.path, persistent: Boolean(file.persistent) })),
+    ...(e2ee ? { e2ee } : {}),
   };
   if (output === "json") {
     io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -1088,6 +1256,9 @@ function printPreview(
   io.stdout.write(`${banner(colors)}\n\n${colors.strong("Session preview")}\n`);
   io.stdout.write(`  Tool     ${describeTool(plan.tool).name}\n`);
   io.stdout.write(`  Model    ${modelName(plan.model, models)} ${colors.muted(`· ${plan.model}`)}\n`);
+  if (e2ee) {
+    io.stdout.write(`  E2EE     ${colors.good(e2ee.kid)} ${colors.muted(`→ ${e2ee.upstream}`)}\n`);
+  }
   io.stdout.write(`  Command  ${shellPreview([plan.command, ...plan.args])}\n`);
   const entries = Object.entries(safeEnv);
   if (entries.length) {

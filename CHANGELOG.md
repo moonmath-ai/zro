@@ -13,6 +13,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `deepseek-harness`) launches the DeepSeek Harness web profile with isolated config, Zro
   models, and MCP.
 
+## [0.5.0-beta.3] - 2026-12-07
+
+### Changed
+
+- **Post-quantum manifest verification.** Key manifests are now dual-signed with Ed25519 and
+  ML-DSA-65 (FIPS 204), and `zro` enforces both signatures against its pinned root keys.
+
+### Fixed
+
+- **Background calls under `--e2ee`.** With only a few encryptable models, Claude Code's haiku
+  slot was left empty, so its background calls went to a built-in Anthropic model and the gateway
+  rejected them. Slots the catalog can't fill now reuse the selected model.
+
+## [0.5.0-beta.2] - 2026-12-07
+
+### Changed
+
+- **Post-quantum encrypted prompts.** End-to-end encryption now uses the X-Wing hybrid key
+  exchange (ML-KEM-768 + X25519) as protocol `zro-hpke-v2`. The X25519-only `v1` protocol from
+  `0.5.0-beta.1` is retired and no longer works; update to use `--e2ee` or `zro proxy`.
+- **Node.js 24.7 or later is required** for the npm package; ML-KEM comes from Node's built-in
+  crypto. Release binaries now embed Node 24.
+
+## [0.5.0-beta.1] - 2026-12-03
+
+### Added
+
+- **Single-executable releases.** Tagged releases now publish self-contained binaries alongside
+  the npm package. The installer verifies each download's checksum before installing it, and
+  `zro update` downloads, verifies, and atomically replaces a release binary. The npm
+  distribution and its upgrade flow are unchanged.
+- **End-to-end encrypted prompts (beta).** `zro <agent> --e2ee` runs the agent through a local
+  proxy that encrypts each request's content for Zro's GPU nodes and decrypts the reply, so
+  gateways in between see only ciphertext. `zro proxy` runs the same proxy on its own for any
+  OpenAI or Anthropic client. The proxy checks Zro's published encryption keys against a root key
+  built into zro, and works with the models those keys list. Model names and token usage stay
+  readable for routing and billing.
+
+### Fixed
+
+- Codex tool-output truncation now uses a 10,000-token budget instead of the model's full context
+  window, preventing a single large tool result from overflowing long-context models before
+  compaction can run.
+
+### Tooling
+
+- Prerelease tags (`vX.Y.Z-beta.N`) publish to npm's `next` tag and as GitHub prereleases, so
+  `npm install`, the installer and `zro update` keep getting the latest stable release.
+
+## [0.4.3] - 2026-11-19
+
+### Changed
+
+- **MCP in no-auth mode.** Set `ZRO_MCP_URL` with `--no-auth` to give every agent a gateway's
+  unauthenticated MCP server (for example `https://gateway.example/mcp/zro`). Without it, no-auth
+  mode still omits the Zro MCP server.
+
 ## [0.4.2] - 2026-10-29
 
 ### Tools

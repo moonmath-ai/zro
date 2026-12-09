@@ -1,6 +1,6 @@
 {
   "name": "@moonmath-ai/zro",
-  "version": "0.4.2",
+  "version": "0.5.0-beta.3",
   "description": "Open coding agents on Zro with isolated, Zro-owned configuration.",
   "type": "module",
   "repository": {
@@ -20,12 +20,13 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22",
+    "node": ">=24.7",
     "pnpm": ">=9"
   },
   "packageManager": "pnpm@11.20.0",
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "build:sea": "node scripts/build-sea.mjs",
     "prepack": "pnpm run build",
     "test": "vitest run",
     "test:clients": "node scripts/ci/check-clients.mjs",
@@ -37,7 +38,9 @@
     "yaml": "^2.8.1"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "postject": "1.0.0-alpha.6",
     "typescript": "^5.9.3",
     "vite": "^6.4.3",
     "vitest": "^3.2.4"

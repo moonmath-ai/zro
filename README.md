@@ -52,10 +52,11 @@ zro status                # connection, installed tools, last session, usage
 
 ## Installation
 
-- **Requirements:** Node.js 22 or later on macOS, Linux, or Windows.
+- **Requirements:** Node.js 24.7 or later on macOS, Linux, or Windows.
 - **Install:** `npm install --global @moonmath-ai/zro` (also `pnpm add --global @moonmath-ai/zro`).
-- **Upgrade:** `zro install --upgrade` (upgrade zro); `zro install <tool> --upgrade`
-  or `zro install claude@2.1.105` / `zro install claude --version 2.1.105` for an agent.
+- **Upgrade:** `zro update` or `zro install --upgrade`
+  `zro install <tool> --upgrade` or `zro install claude@2.1.105` /
+  `zro install claude --version 2.1.105` for an agent.
 - **Agent-assisted setup:** [SETUP_PROMPT.md](SETUP_PROMPT.md) has copy-paste prompts for end-user
   installs and local development checkouts.
 
@@ -107,8 +108,69 @@ non-empty value. Public model metadata comes from the main webapp
 (`/api/cli/models/public`) and is intersected with the gateway's live `/v1/models`
 list, so `zro models` only shows models the gateway can serve. That metadata is cached
 separately at `~/.cache/zro/model-catalog-public.json`. The Zro MCP server is omitted
-from every agent config because it requires an account, and `zro feedback` is
-unavailable in this mode.
+from every agent config unless `ZRO_MCP_URL` points at one that also needs no
+authentication, such as a dedicated gateway's `/mcp/zro`; it is then configured
+without credentials. `zro feedback` is unavailable in this mode.
+
+```bash
+ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example \
+  ZRO_MCP_URL=https://gateway.example/mcp/zro zro claude
+```
+
+### End-to-end encrypted prompts (beta)
+
+Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
+are encrypted on the GPU nodes and decrypted only on your machine. Gateways and load balancers
+in between see ciphertext both ways. A local proxy does the work:
+it encrypts each request with HPKE (RFC 9180) and the post-quantum hybrid X-Wing key exchange
+(ML-KEM-768 + X25519) to the GPU fleet's key and decrypts the reply,
+streamed or not. Model names and token usage stay readable for routing and billing.
+
+The proxy fetches Zro's encryption keys from `/.well-known/zro-encryption-keys.json` and checks
+their signature against a root key built into zro. If the check fails, nothing is sent.
+Encryption works with the models the key list names; `zro proxy` prints them when it starts.
+To write your own client instead, see [the wire protocol](docs/e2ee-protocol.md).
+
+**With an agent.** Add `--e2ee` (or set `ZRO_E2EE=1`) to any launch. zro starts the proxy on a
+free localhost port, points the agent at it, and stops it when the agent exits:
+
+```bash
+zro claude --e2ee
+zro codex --e2ee -m <model>
+```
+
+The agent is offered only the models in the key list, so model switches inside it stay
+encrypted. If the chosen model or an `--alias` model isn't in the list, zro says so and doesn't
+start the agent. Codex App isn't supported, because the desktop app outlives the launch; point
+it at `zro proxy` instead.
+
+**Standalone.** `zro proxy` runs the same proxy for any OpenAI- or Anthropic-compatible client,
+such as an app you ship or an agent zro doesn't launch:
+
+```bash
+zro proxy                    # http://127.0.0.1:8787
+zro proxy --port 9000 --json # print the URL, key ID and models as JSON
+```
+
+Then point the client at the proxy and send your Zro API key as usual. The proxy forwards
+`Authorization`, `x-api-key`, `anthropic-version` and `anthropic-beta` and keeps no key of its
+own.
+
+| Client | Base URL | Endpoints |
+| --- | --- | --- |
+| OpenAI SDKs and compatible | `http://127.0.0.1:8787/v1` | `/chat/completions`, `/responses` |
+| Anthropic SDKs and compatible | `http://127.0.0.1:8787` | `/v1/messages` |
+
+```bash
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer $ZRO_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"<model>","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+`GET /v1/models` and `GET /health` pass through unencrypted; other paths return 404. The proxy
+listens on `127.0.0.1` by default. Use `--host` only on a network you trust, since anyone who
+can reach it can send requests with their own key. `--inference-url` and `--e2ee-root-pubkey`
+(or `ZRO_E2EE_ROOT_PUBKEY`) point it at another deployment, for example staging.
 
 ---
 
