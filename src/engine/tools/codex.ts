@@ -201,6 +201,11 @@ const CODEX_SECURITY_GLOBAL_FLAGS = new Set([
 // These modes reject every added option: JSON-RPC hosts supply their own configuration,
 // and --resume-pr and validate --scan only publish or submit saved results.
 const CODEX_SECURITY_STANDALONE_OPTIONS = new Set(["--host", "--records", "--resume-pr"]);
+const CODEX_SECURITY_UNROUTABLE_COMMANDS: Record<string, string> = {
+  dedupe: "codex-security dedupe needs OpenAI embeddings, which Zro does not serve.",
+  "install-hook": "codex-security install-hook writes a hook that runs codex-security without zro. "
+    + "Put `zro cs -- scan . --working-tree --fail-on-severity high` in .git/hooks/pre-commit instead."
+};
 
 function codexSecurityArgs(model: string, profileName: string, baseUrl: string, extraArgs: string[]): string[] {
   let index = 0;
@@ -217,6 +222,8 @@ function codexSecurityArgs(model: string, profileName: string, baseUrl: string, 
   const options = rest.map((arg) => arg.split("=", 1)[0]);
   if (options.some((option) => CODEX_SECURITY_STANDALONE_OPTIONS.has(option))) return extraArgs;
   if (command === "validate" && options.includes("--scan")) return extraArgs;
+  const unroutable = CODEX_SECURITY_UNROUTABLE_COMMANDS[command];
+  if (unroutable && !options.some((option) => option === "-h" || option === "--help")) throw new Error(unroutable);
   const profile = ["--codex", `profile=${tomlString(profileName)}`, "--model", model];
   let added: string[] = [];
   if (CODEX_SECURITY_PROFILE_COMMANDS.has(command)) {

@@ -213,6 +213,9 @@ zro cs scans list                     # saved scans and reports
 - `OPENAI_API_KEY` and `CODEX_API_KEY` are blanked for the session; no OpenAI sign-in is used.
 - Scan history and reports persist in `~/.config/zro/codex-security` (the
   `CODEX_SECURITY_STATE_DIR`). `zro logout` leaves them; delete that directory to clear them.
+- `dedupe` needs OpenAI embeddings, which Zro does not serve, and `install-hook` writes a hook that
+  runs codex-security without zro, so zro refuses both. For a pre-commit scan, put
+  `zro cs -- scan . --working-tree --fail-on-severity high` in `.git/hooks/pre-commit`.
 - `--max-cost` needs a priced model, so it is rejected for Zro models. Use `--max-time`.
 - Scans started with `--e2ee` save the `zro-e2ee` profile. Outside `--e2ee` that profile points
   at a closed local port, so `scans rerun` of such a scan fails instead of sending code

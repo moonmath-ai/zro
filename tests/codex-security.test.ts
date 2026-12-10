@@ -53,6 +53,12 @@ describe("codex-security launch", () => {
     expect(files.get(path.join(codexHome, "zro.config.toml"))).toBe(files.get(e2eeProfile));
   });
 
+  it("refuses commands that would leave Zro", async () => {
+    await expect(codexSecurityTool.launch(context(["dedupe", "--scan", "latest"]))).rejects.toThrow(/embeddings/);
+    await expect(codexSecurityTool.launch(context(["install-hook", "."]))).rejects.toThrow(/zro cs -- scan/);
+    expect((await codexSecurityTool.launch(context(["install-hook", "--help"]))).args).toEqual(["install-hook", "--help"]);
+  });
+
   it("refuses leading options it cannot place", async () => {
     await expect(codexSecurityTool.launch(context(["--mcp"]))).rejects.toThrow(/after the codex-security command/);
     await expect(codexSecurityTool.launch(context(["--verbose", "scan", "."]))).rejects.toThrow(/--verbose/);
@@ -95,6 +101,8 @@ describe("codex-security launch", () => {
     [["--version"], ["--version"]],
     [["scans", "rerun"], ["scans", "rerun"]],
     [["findings"], ["findings"]],
+    [["scans", "match", "--all"], ["scans", "match", "--all"]],
+    [["dedupe", "--records"], ["dedupe", "--records"]],
     [["--help"], ["--help"]],
     [[], []]
   ])("passes %j as %j", async (extraArgs, expected) => {
