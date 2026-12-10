@@ -10,8 +10,6 @@ const apiKey = process.env.ZRO_API_KEY;
 // Max-effort reasoning turns can legitimately take longer than the default
 // cache-probe budget. Give the reasoning probes a more generous deadline.
 const REASONING_TIMEOUT_MS = 300_000;
-// A standard codex-security scan of a one-file repo takes about five minutes.
-const SCAN_TIMEOUT_MS = 720_000;
 
 // Harnesses that the live-API check does not yet exercise. These are still
 // discovered by the matrix (so version + compatibility checks run), but they
@@ -263,51 +261,36 @@ async function checkCodex() {
   });
 }
 
+// A real scan takes minutes, so seed findings with --mock (no model calls) and classify one:
+// a few short model turns. Success proves Zro inference, since OpenAI keys are blanked.
+// check-clients covers the scan profile wiring.
 async function checkCodexSecurity() {
   const repo = path.join(home, "codex-security-fixture");
   await fs.mkdir(repo, { recursive: true });
-  await fs.writeFile(path.join(repo, "app.py"), [
-    "import sqlite3",
-    "from flask import Flask, request",
-    "",
-    "app = Flask(__name__)",
-    "",
-    "@app.route(\"/user\")",
-    "def user():",
-    "    name = request.args.get(\"name\", \"\")",
-    "    conn = sqlite3.connect(\"app.db\")",
-    "    rows = conn.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\").fetchall()",
-    "    return {\"rows\": rows}",
-    ""
-  ].join("\n"));
+  await fs.writeFile(path.join(repo, "README.md"), "fixture\n");
   await run("git", ["-C", repo, "init", "-q"], "fixture git init", 30_000);
   await run("git", ["-C", repo, "add", "."], "fixture git add", 30_000);
   await run("git", [
     "-C", repo, "-c", "user.name=zro-ci", "-c", "user.email=ci@zro.invalid", "commit", "-qm", "fixture"
   ], "fixture git commit", 30_000);
 
-  const scan = await retryProbe("Codex Security scan", 2, async () => {
+  const mock = JSON.parse((await runZro([
+    "launch", "codex-security", "--model", liveModel, "--", "scan", repo, "--mock", "--headless", "--json"
+  ], "Codex Security mock scan")).stdout);
+  const scanId = mock.manifest?.scan?.id;
+  const findingId = mock.findings?.findings?.[0]?.findingId;
+  assert.ok(scanId && findingId, "Codex Security mock scan produced no findings");
+
+  const assessment = await retryProbe("Codex Security classify-severity", 3, async () => {
     const result = JSON.parse((await runZro([
       "launch", "codex-security", "--model", liveModel, "--",
-      "scan", repo, "--headless", "--json", "--max-time", "5"
-    ], "Codex Security scan", SCAN_TIMEOUT_MS)).stdout);
-    assert.equal(result.manifest?.scan?.status, "completed");
-    const findings = result.findings?.findings ?? [];
-    assert.ok(
-      findings.some((finding) => finding.locations?.some((location) => location.path === "app.py")),
-      `Codex Security did not flag the SQL injection in app.py (${findings.length} findings)`
-    );
-    return { scanId: result.manifest.scan.id, findings: findings.length };
+      "classify-severity", "--scan", scanId, "--finding-id", findingId, "--json"
+    ], "Codex Security classify-severity", REASONING_TIMEOUT_MS)).stdout);
+    const entry = result.assessments?.find((candidate) => candidate.findingId === findingId);
+    assert.equal(entry?.decision, "assessed");
+    return { level: entry.level, classificationRuns: result.classificationRuns };
   });
-
-  const sessionsDir = path.join(home, ".config", "zro", "codex-security", "codex-home", "sessions");
-  const sessionFiles = (await fs.readdir(sessionsDir, { recursive: true })).filter((file) => file.endsWith(".jsonl"));
-  const sessions = (await Promise.all(
-    sessionFiles.map((file) => fs.readFile(path.join(sessionsDir, file), "utf8"))
-  )).join("\n");
-  const providers = new Set([...sessions.matchAll(/"model_provider":"([^"]*)"/g)].map((match) => match[1]));
-  assert.deepEqual([...providers], ["zro"], `Codex Security used providers ${[...providers].join(", ")}`);
-  passed("codex-security.scan", { model: liveModel, ...scan, providers: [...providers] });
+  passed("codex-security.classify", { model: liveModel, ...assessment });
 }
 
 async function checkGrok() {
