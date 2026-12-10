@@ -7,6 +7,13 @@ import type { LaunchContext } from "../src/engine/types.js";
 
 const HOME = "/home/tester";
 const PROFILE = ["--codex", 'profile="zro"', "--model", "glm-5.3"];
+const SKILL = [
+  "--codex", 'model_provider="zro"',
+  "--codex",
+  'model_providers.zro={ name = "Zro", base_url = "https://zro.moonmath.ai/v1", wire_api = "responses", env_key = "ZRO_API_KEY", supports_websockets = false }',
+  "--model", "glm-5.3",
+  "--auth", "api-key"
+];
 
 describe("codex-security launch", () => {
   it("writes the Zro provider to both the scan profile and config.toml without the key", async () => {
@@ -19,10 +26,36 @@ describe("codex-security launch", () => {
     expect(profile).toContain('model_provider = "zro"');
     expect(profile).toContain('base_url = "https://zro.moonmath.ai/v1"');
     expect(profile).toContain('env_key = "ZRO_API_KEY"');
+    expect(profile).toContain("[features]\nshell_snapshot = false");
     expect(files.get(path.join(codexHome, "config.toml"))).toBe(profile);
     expect(files.has(path.join(codexHome, "zro-models.json"))).toBe(true);
     expect([...files.values()].join("\n")).not.toContain("sk-cs-secret");
     expect(plan.files?.every((file) => !file.persistent)).toBe(true);
+  });
+
+  it("keeps --e2ee scans on the E2EE profile and closes that profile elsewhere", async () => {
+    const codexHome = path.join(HOME, "session", "codex-security");
+    const e2eeProfile = path.join(codexHome, "zro-e2ee.config.toml");
+    const plain = await codexSecurityTool.launch(context(["scan", "."]));
+    const closed = String(plain.files?.find((file) => file.path === e2eeProfile)?.contents);
+    expect(closed).toContain('base_url = "http://127.0.0.1:9/v1"');
+    expect(closed).toContain('env_key = "ZRO_E2EE_SESSION_REQUIRED"');
+    expect(closed).not.toContain("mcp_servers");
+
+    const e2ee = await codexSecurityTool.launch({
+      ...context(["scan", "."]),
+      e2ee: true,
+      inferenceBaseUrl: "http://127.0.0.1:4567/v1"
+    });
+    const files = new Map((e2ee.files ?? []).map((file) => [file.path, String(file.contents)]));
+    expect(e2ee.args?.slice(0, 3)).toEqual(["scan", "--codex", 'profile="zro-e2ee"']);
+    expect(files.get(e2eeProfile)).toContain('base_url = "http://127.0.0.1:4567/v1"');
+    expect(files.get(path.join(codexHome, "zro.config.toml"))).toBe(files.get(e2eeProfile));
+  });
+
+  it("refuses leading options it cannot place", async () => {
+    await expect(codexSecurityTool.launch(context(["--mcp"]))).rejects.toThrow(/after the codex-security command/);
+    await expect(codexSecurityTool.launch(context(["--verbose", "scan", "."]))).rejects.toThrow(/--verbose/);
   });
 
   it("isolates CODEX_HOME, keeps scan state persistent and blanks OpenAI keys", async () => {
@@ -42,10 +75,24 @@ describe("codex-security launch", () => {
 
   it.each([
     [["scan", "."], ["scan", ...PROFILE, "--auth", "api-key", "."]],
-    [["patch", "F-1"], ["patch", ...PROFILE, "--auth", "api-key", "F-1"]],
+    [["policy", "."], ["policy", ...PROFILE, "--auth", "api-key", "."]],
+    [["scan-components", "--auto"], ["scan-components", ...PROFILE, "--auth", "api-key", "--auto"]],
+    [["patch", "F-1"], ["patch", ...SKILL, "F-1"]],
+    [["validate", "f.json"], ["validate", ...SKILL, "f.json"]],
+    [["verify-fix", "F-1"], ["verify-fix", ...SKILL, "F-1"]],
     [["bulk-scan", "--csv", "r.csv"], ["bulk-scan", ...PROFILE, "--csv", "r.csv"]],
     [["classify-severity", "--scan", "latest"], ["classify-severity", "--model", "glm-5.3", "--scan", "latest"]],
     [["scan", "import", "f.csv"], ["scan", "import", "f.csv"]],
+    [["--json", "scan", "."], ["--json", "scan", ...PROFILE, "--auth", "api-key", "."]],
+    [["--format", "json", "patch", "F-1"], ["--format", "json", "patch", ...SKILL, "F-1"]],
+    [["--format=json", "classify-severity"], ["--format=json", "classify-severity", "--model", "glm-5.3"]],
+    [["patch", "--resume-pr", "b"], ["patch", "--resume-pr", "b"]],
+    [["patch", "--host"], ["patch", "--host"]],
+    [["scan", "--host", "--diff", "main"], ["scan", "--host", "--diff", "main"]],
+    [["validate", "--records"], ["validate", "--records"]],
+    [["classify-severity", "--records"], ["classify-severity", "--records"]],
+    [["validate", "--scan", "latest", "-c", "p.yml"], ["validate", "--scan", "latest", "-c", "p.yml"]],
+    [["--version"], ["--version"]],
     [["scans", "rerun"], ["scans", "rerun"]],
     [["findings"], ["findings"]],
     [["--help"], ["--help"]],

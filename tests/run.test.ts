@@ -1063,14 +1063,14 @@ describe("built-in --e2ee launch integration", () => {
       spawn: ((command, args, options) => {
         expect(command).toBe("codex-security");
         expect(args).toEqual([
-          "scan", "--codex", 'profile="zro"', "--model", "glm-5.3", "--auth", "api-key", ".",
+          "scan", "--codex", 'profile="zro-e2ee"', "--model", "glm-5.3", "--auth", "api-key", ".",
         ]);
         expect(options.env.ZRO_API_KEY).toBe("sk-cs-secret");
         expect(options.env.OPENAI_API_KEY).toBe("");
         expect(options.env.CODEX_SECURITY_STATE_DIR).toBe(path.join(home, ".config", "zro", "codex-security"));
         codexHome = String(options.env.CODEX_HOME);
         const child = new EventEmitter() as ChildProcess;
-        void fs.readFile(path.join(codexHome, "zro.config.toml"), "utf8").then((contents) => {
+        void fs.readFile(path.join(codexHome, "zro-e2ee.config.toml"), "utf8").then((contents) => {
           profile = contents;
           child.emit("exit", 0, null);
         });

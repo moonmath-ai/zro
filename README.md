@@ -205,14 +205,18 @@ zro cs -m glm-5.3 -- scan . --json    # flags zro also uses (--json, --dry-run) 
 zro cs scans list                     # saved scans and reports
 ```
 
-- `scan`, `policy`, `validate`, `patch`, `verify-fix`, `scan-components` and `bulk-scan` get
-  `--codex 'profile="zro"' --model <model>` added, so they run on Zro instead of OpenAI.
+- `scan`, `policy`, `scan-components` and `bulk-scan` get `--codex 'profile="zro"' --model <model>`
+  added, and `validate`, `patch` and `verify-fix` (which reject profiles) get the Zro provider as
+  `--codex` overrides, so they run on Zro instead of OpenAI. Put codex-security options after the
+  command (`zro cs -- scan . --json`); other leading options are refused. `--host`, `--records`,
+  `--resume-pr` and `validate --scan` reject added options, so they pass through unchanged.
 - `OPENAI_API_KEY` and `CODEX_API_KEY` are blanked for the session; no OpenAI sign-in is used.
 - Scan history and reports persist in `~/.config/zro/codex-security` (the
   `CODEX_SECURITY_STATE_DIR`). `zro logout` leaves them; delete that directory to clear them.
 - `--max-cost` needs a priced model, so it is rejected for Zro models. Use `--max-time`.
-- Scans saved under `--e2ee` remember the session's local proxy port, so `scans rerun` of such a
-  scan fails closed; start a new scan instead.
+- Scans started with `--e2ee` save the `zro-e2ee` profile. Outside `--e2ee` that profile points
+  at a closed local port, so `scans rerun` of such a scan fails instead of sending code
+  unencrypted; rerun it with `zro cs --e2ee`.
 
 ---
 
