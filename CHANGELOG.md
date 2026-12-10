@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Codex Security.** `zro codex-security` (aliases `cs`, `sec`) runs OpenAI's vulnerability
+  scanner on Zro models with an isolated Codex home, the key only in `ZRO_API_KEY`, and scan
+  history kept in `~/.config/zro/codex-security`.
+
 ## [0.5.0-beta.3] - 2026-12-07
 
 ### Changed

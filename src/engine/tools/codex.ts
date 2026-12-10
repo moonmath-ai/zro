@@ -119,6 +119,71 @@ export const codexAppTool: ToolModule = {
   }
 };
 
+const CODEX_SECURITY_PROFILE = "zro";
+
+export const codexSecurityTool: ToolModule = {
+  id: "codex-security",
+  label: "Codex Security",
+  async launch(ctx) {
+    const codexHome = path.join(ctx.tempDir, "codex-security");
+    const catalogPath = path.join(codexHome, "zro-models.json");
+    const config = buildCodexConfig(ctx.model, {
+      catalogPath,
+      modelSpec: ctx.models.find((model) => model.id === ctx.model),
+      baseUrl: ctx.inferenceBaseUrl,
+      mcpUrl: ctx.mcpUrl,
+      noAuth: ctx.noAuth
+    });
+    return {
+      tool: "codex-security",
+      label: "Codex Security",
+      model: ctx.model,
+      command: "codex-security",
+      args: codexSecurityArgs(ctx.model, ctx.extraArgs),
+      env: {
+        CODEX_HOME: codexHome,
+        // Saved scans, history and replay profiles must outlive the session dir.
+        CODEX_SECURITY_STATE_DIR: codexSecurityStateDir(ctx.homeDir, ctx.env),
+        CODEX_SECURITY_NO_UPDATE_NOTICE: "1",
+        [ZRO_ENV_KEY]: ctx.apiKey,
+        // Commands that ignore the profile otherwise fall back to OpenAI with these keys.
+        OPENAI_API_KEY: "",
+        CODEX_API_KEY: ""
+      },
+      files: [
+        // Scans ignore config.toml and read only the selected profile file;
+        // helpers such as dedupe and classify-severity read only config.toml.
+        { path: path.join(codexHome, "config.toml"), contents: config },
+        { path: path.join(codexHome, `${CODEX_SECURITY_PROFILE}.config.toml`), contents: config },
+        {
+          path: catalogPath,
+          contents: jsonSerializer.stringify(buildCodexModelCatalog(ctx.models, ctx.inferenceBaseUrl))
+        }
+      ],
+      message: "Launch Codex Security with Zro"
+    };
+  }
+};
+
+function codexSecurityStateDir(homeDir: string, env: NodeJS.ProcessEnv): string {
+  return path.join(env.XDG_CONFIG_HOME || path.join(homeDir, ".config"), "zro", "codex-security");
+}
+
+const CODEX_SECURITY_PROFILE_COMMANDS = new Set(["scan", "policy", "validate", "patch", "verify-fix", "scan-components"]);
+const CODEX_SECURITY_MODEL_COMMANDS = new Set(["classify-severity", "suggest-owners"]);
+
+function codexSecurityArgs(model: string, extraArgs: string[]): string[] {
+  const [command, ...rest] = extraArgs;
+  if (!command || (command === "scan" && rest[0] === "import")) return extraArgs;
+  const profile = ["--codex", `profile=${tomlString(CODEX_SECURITY_PROFILE)}`, "--model", model];
+  if (CODEX_SECURITY_PROFILE_COMMANDS.has(command)) {
+    return [command, ...profile, "--auth", "api-key", ...rest];
+  }
+  if (command === "bulk-scan") return [command, ...profile, ...rest];
+  if (CODEX_SECURITY_MODEL_COMMANDS.has(command)) return [command, "--model", model, ...rest];
+  return extraArgs;
+}
+
 export function codexAppHome(homeDir: string): string {
   return path.join(homeDir, ".config", "zro", "codex-app");
 }

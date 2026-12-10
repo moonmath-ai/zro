@@ -1046,6 +1046,43 @@ describe("built-in --e2ee launch integration", () => {
     expect(capturedMcpUrl).toBe("https://zro.moonmath.ai/mcp/zro");
     await expect(fetch(capturedModelsBaseUrl.replace(/\/v1$/, "/health"))).rejects.toThrow();
   });
+
+  it("launches codex-security scans through the Zro profile and the --e2ee proxy, keeping scan state", async () => {
+    const fix = signedFixture(["glm-5.3"]);
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-codex-security-"));
+    let codexHome = "";
+    let profile = "";
+    const code = await run([
+      "cs", "--e2ee", "--e2ee-root-pubkey", fix.rootPubB64, "-m", "glm-5.3", "scan", ".",
+    ], {
+      ...io(home, new PassThrough()),
+      env: { ZRO_API_KEY: "sk-cs-secret", OPENAI_API_KEY: "sk-openai-user" },
+      fetch: async (input) => String(input).endsWith("/.well-known/zro-encryption-keys.json")
+        ? Response.json(fix.manifest)
+        : lineupCatalogFetch(input),
+      spawn: ((command, args, options) => {
+        expect(command).toBe("codex-security");
+        expect(args).toEqual([
+          "scan", "--codex", 'profile="zro"', "--model", "glm-5.3", "--auth", "api-key", ".",
+        ]);
+        expect(options.env.ZRO_API_KEY).toBe("sk-cs-secret");
+        expect(options.env.OPENAI_API_KEY).toBe("");
+        expect(options.env.CODEX_SECURITY_STATE_DIR).toBe(path.join(home, ".config", "zro", "codex-security"));
+        codexHome = String(options.env.CODEX_HOME);
+        const child = new EventEmitter() as ChildProcess;
+        void fs.readFile(path.join(codexHome, "zro.config.toml"), "utf8").then((contents) => {
+          profile = contents;
+          child.emit("exit", 0, null);
+        });
+        return child;
+      }) as SpawnProcess,
+    });
+
+    expect(code).toBe(0);
+    expect(profile).toMatch(/base_url = "http:\/\/127\.0\.0\.1:\d+\/v1"/);
+    expect(profile).not.toContain("sk-cs-secret");
+    await expect(fs.stat(codexHome)).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
 
 function io(home: string, stdout: PassThrough) {

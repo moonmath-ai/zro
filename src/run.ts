@@ -21,6 +21,7 @@ import { CLAUDE_MODEL_ALIAS_SLOTS, claudeConfigDir, claudeTool } from "./engine/
 import {
   codexAppCredentialFilePath,
   codexAppTool,
+  codexSecurityTool,
   codexTool,
 } from "./engine/tools/codex.js";
 import { grokTool } from "./engine/tools/grok.js";
@@ -61,6 +62,7 @@ const tools: Record<ToolId, ToolModule> = {
   claude: claudeTool,
   codex: codexTool,
   "codex-app": codexAppTool,
+  "codex-security": codexSecurityTool,
   grok: grokTool,
   hermes: hermesTool,
   kilo: kiloTool,
