@@ -181,6 +181,7 @@ can reach it can send requests with their own key. `--inference-url` and `--e2ee
 | [Claude Code](https://www.anthropic.com/claude-code) | `zro install claude` | Anthropic's coding agent |
 | [Codex CLI](https://developers.openai.com/codex/) | `zro install codex` | OpenAI's terminal agent |
 | [Codex App](https://developers.openai.com/codex/) | `zro install codex-app` | OpenAI's desktop app |
+| [Codex Security](https://github.com/openai/codex-security) | `zro install codex-security` | OpenAI's vulnerability scanner (needs Python 3.10+) |
 | [Kilo Code](https://kilocode.ai/) | `zro install kilo` | Kilo's terminal coding agent |
 | [Oh My Pi](https://ohmy.ai) | `zro install omp` | Power-user terminal agent |
 | [OpenCode](https://opencode.ai) | `zro install opencode` | Open-source coding agent |
@@ -195,6 +196,30 @@ Each adapter launches the installed tool as a child process with isolated, Zro-o
 configuration. Session files are temporary; Codex App uses a persistent Zro-owned home.
 Pass native tool arguments after `--` (for example `zro oc -- --help`). The last
 tool/model pair is remembered and reopened with `zro again`.
+
+### Codex Security
+
+```bash
+zro cs scan .                         # scan the current repository with the default Zro model
+zro cs -m glm-5.3 -- scan . --json    # flags zro also uses (--json, --dry-run) go after --
+zro cs scans list                     # saved scans and reports
+```
+
+- `scan`, `policy`, `scan-components` and `bulk-scan` get `--codex 'profile="zro"' --model <model>`
+  added, and `validate`, `patch` and `verify-fix` (which reject profiles) get the Zro provider as
+  `--codex` overrides, so they run on Zro instead of OpenAI. Put codex-security options after the
+  command (`zro cs -- scan . --json`); other leading options are refused. `--host`, `--records`,
+  `--resume-pr` and `validate --scan` reject added options, so they pass through unchanged.
+- `OPENAI_API_KEY` and `CODEX_API_KEY` are blanked for the session; no OpenAI sign-in is used.
+- Scan history and reports persist in `~/.config/zro/codex-security` (the
+  `CODEX_SECURITY_STATE_DIR`). `zro logout` leaves them; delete that directory to clear them.
+- `dedupe` needs OpenAI embeddings, which Zro does not serve, and `install-hook` writes a hook that
+  runs codex-security without zro, so zro refuses both. For a pre-commit scan, put
+  `zro cs -- scan . --working-tree --fail-on-severity high` in `.git/hooks/pre-commit`.
+- `--max-cost` needs a priced model, so it is rejected for Zro models. Use `--max-time`.
+- Scans started with `--e2ee` save the `zro-e2ee` profile. Outside `--e2ee` that profile points
+  at a closed local port, so `scans rerun` of such a scan fails instead of sending code
+  unencrypted; rerun it with `zro cs --e2ee`.
 
 ---
 

@@ -119,6 +119,131 @@ export const codexAppTool: ToolModule = {
   }
 };
 
+const CODEX_SECURITY_PROFILE = "zro";
+const CODEX_SECURITY_E2EE_PROFILE = "zro-e2ee";
+// Saved scans remember only a profile name and reload it from the rerunning session, which
+// silently falls back to OpenAI when the file is missing. Outside --e2ee the E2EE profile
+// therefore points at a closed port with an unset key, so its scans cannot rerun in the clear.
+const CODEX_SECURITY_E2EE_REQUIRED_KEY = "ZRO_E2EE_SESSION_REQUIRED";
+const CODEX_SECURITY_CLOSED_BASE_URL = "http://127.0.0.1:9/v1";
+// A failed Codex turn otherwise leaves a shell snapshot with ZRO_API_KEY in the persistent state dir.
+const CODEX_SECURITY_FEATURES = "[features]\nshell_snapshot = false\n";
+
+export const codexSecurityTool: ToolModule = {
+  id: "codex-security",
+  label: "Codex Security",
+  async launch(ctx) {
+    const codexHome = path.join(ctx.tempDir, "codex-security");
+    const catalogPath = path.join(codexHome, "zro-models.json");
+    const options = {
+      catalogPath,
+      modelSpec: ctx.models.find((model) => model.id === ctx.model),
+      baseUrl: ctx.inferenceBaseUrl,
+      mcpUrl: ctx.mcpUrl,
+      noAuth: ctx.noAuth
+    };
+    const config = buildCodexConfig(ctx.model, options) + CODEX_SECURITY_FEATURES;
+    const closedConfig = buildCodexConfig(ctx.model, {
+      ...options,
+      baseUrl: CODEX_SECURITY_CLOSED_BASE_URL,
+      envKey: CODEX_SECURITY_E2EE_REQUIRED_KEY,
+      mcpUrl: undefined,
+      noAuth: true
+    }) + CODEX_SECURITY_FEATURES;
+    const profile = ctx.e2ee ? CODEX_SECURITY_E2EE_PROFILE : CODEX_SECURITY_PROFILE;
+    return {
+      tool: "codex-security",
+      label: "Codex Security",
+      model: ctx.model,
+      command: "codex-security",
+      args: codexSecurityArgs(ctx.model, profile, ctx.inferenceBaseUrl, ctx.extraArgs),
+      env: {
+        CODEX_HOME: codexHome,
+        // Saved scans, history and replay profiles must outlive the session dir.
+        CODEX_SECURITY_STATE_DIR: codexSecurityStateDir(ctx.homeDir, ctx.env),
+        CODEX_SECURITY_NO_UPDATE_NOTICE: "1",
+        [ZRO_ENV_KEY]: ctx.apiKey,
+        // Commands that ignore the profile otherwise fall back to OpenAI with these keys.
+        OPENAI_API_KEY: "",
+        CODEX_API_KEY: ""
+      },
+      files: [
+        // Scans ignore config.toml and read only the selected profile file;
+        // helpers such as dedupe and classify-severity read only config.toml.
+        { path: path.join(codexHome, "config.toml"), contents: config },
+        { path: path.join(codexHome, `${CODEX_SECURITY_PROFILE}.config.toml`), contents: config },
+        {
+          path: path.join(codexHome, `${CODEX_SECURITY_E2EE_PROFILE}.config.toml`),
+          contents: ctx.e2ee ? config : closedConfig
+        },
+        {
+          path: catalogPath,
+          contents: jsonSerializer.stringify(buildCodexModelCatalog(ctx.models, ctx.inferenceBaseUrl))
+        }
+      ],
+      message: "Launch Codex Security with Zro"
+    };
+  }
+};
+
+function codexSecurityStateDir(homeDir: string, env: NodeJS.ProcessEnv): string {
+  return path.join(env.XDG_CONFIG_HOME || path.join(homeDir, ".config"), "zro", "codex-security");
+}
+
+const CODEX_SECURITY_PROFILE_COMMANDS = new Set(["scan", "policy", "scan-components"]);
+// Skill commands reject `profile`, accepting only model and provider overrides.
+const CODEX_SECURITY_SKILL_COMMANDS = new Set(["validate", "patch", "verify-fix"]);
+const CODEX_SECURITY_MODEL_COMMANDS = new Set(["classify-severity", "suggest-owners"]);
+const CODEX_SECURITY_GLOBAL_VALUE_OPTIONS = new Set(["--format", "--filter-output", "--token-limit", "--token-offset"]);
+const CODEX_SECURITY_GLOBAL_FLAGS = new Set([
+  "--json", "--full-output", "--token-count", "--schema", "--llms", "--llms-full", "-h", "--help", "--version"
+]);
+// These modes reject every added option: JSON-RPC hosts supply their own configuration,
+// and --resume-pr and validate --scan only publish or submit saved results.
+const CODEX_SECURITY_STANDALONE_OPTIONS = new Set(["--host", "--records", "--resume-pr"]);
+const CODEX_SECURITY_UNROUTABLE_COMMANDS: Record<string, string> = {
+  dedupe: "codex-security dedupe needs OpenAI embeddings, which Zro does not serve.",
+  "install-hook": "codex-security install-hook writes a hook that runs codex-security without zro. "
+    + "Put `zro cs -- scan . --working-tree --fail-on-severity high` in .git/hooks/pre-commit instead."
+};
+
+function codexSecurityArgs(model: string, profileName: string, baseUrl: string, extraArgs: string[]): string[] {
+  let index = 0;
+  while (index < extraArgs.length && extraArgs[index].startsWith("-")) {
+    const arg = extraArgs[index];
+    const option = arg.split("=", 1)[0];
+    if (CODEX_SECURITY_GLOBAL_VALUE_OPTIONS.has(option)) index += arg.includes("=") ? 1 : 2;
+    else if (CODEX_SECURITY_GLOBAL_FLAGS.has(option)) index += 1;
+    else throw new Error(`Put ${arg} after the codex-security command so zro can route it through Zro.`);
+  }
+  const leading = extraArgs.slice(0, index);
+  const [command, ...rest] = extraArgs.slice(index);
+  if (!command || (command === "scan" && rest[0] === "import")) return extraArgs;
+  const options = rest.map((arg) => arg.split("=", 1)[0]);
+  if (options.some((option) => CODEX_SECURITY_STANDALONE_OPTIONS.has(option))) return extraArgs;
+  if (command === "validate" && options.includes("--scan")) return extraArgs;
+  const unroutable = CODEX_SECURITY_UNROUTABLE_COMMANDS[command];
+  if (unroutable && !options.some((option) => option === "-h" || option === "--help")) throw new Error(unroutable);
+  const profile = ["--codex", `profile=${tomlString(profileName)}`, "--model", model];
+  let added: string[] = [];
+  if (CODEX_SECURITY_PROFILE_COMMANDS.has(command)) {
+    added = [...profile, "--auth", "api-key"];
+  } else if (CODEX_SECURITY_SKILL_COMMANDS.has(command)) {
+    const provider = codexProviderFields(baseUrl).map(([key, value]) => `${key} = ${value}`).join(", ");
+    added = [
+      "--codex", `model_provider=${tomlString(PROVIDER_ID)}`,
+      "--codex", `model_providers.${PROVIDER_ID}={ ${provider} }`,
+      "--model", model,
+      "--auth", "api-key"
+    ];
+  } else if (command === "bulk-scan") {
+    added = profile;
+  } else if (CODEX_SECURITY_MODEL_COMMANDS.has(command)) {
+    added = ["--model", model];
+  }
+  return [...leading, command, ...added, ...rest];
+}
+
 export function codexAppHome(homeDir: string): string {
   return path.join(homeDir, ".config", "zro", "codex-app");
 }
@@ -230,6 +355,7 @@ export function buildCodexConfig(
     baseUrl?: string;
     mcpUrl?: string;
     noAuth?: boolean;
+    envKey?: string;
   } = {}
 ): string {
   const config = [
@@ -257,11 +383,7 @@ export function buildCodexConfig(
   config.push(
     "",
     `[model_providers.${PROVIDER_ID}]`,
-    `name = ${tomlString(PROVIDER_NAME)}`,
-    `base_url = ${tomlString(options.baseUrl ?? BASE_URL)}`,
-    `wire_api = "responses"`,
-    `env_key = ${tomlString(ZRO_ENV_KEY)}`,
-    `supports_websockets = false`,
+    ...codexProviderFields(options.baseUrl ?? BASE_URL, options.envKey).map(([key, value]) => `${key} = ${value}`),
     ...(options.noAuth && !options.mcpUrl ? [] : [
       "",
       `[mcp_servers.${PROVIDER_ID}]`,
@@ -281,6 +403,16 @@ export function buildCodexConfig(
   );
 
   return config.join("\n");
+}
+
+function codexProviderFields(baseUrl: string, envKey = ZRO_ENV_KEY): [string, string][] {
+  return [
+    ["name", tomlString(PROVIDER_NAME)],
+    ["base_url", tomlString(baseUrl)],
+    ["wire_api", tomlString("responses")],
+    ["env_key", tomlString(envKey)],
+    ["supports_websockets", "false"]
+  ];
 }
 
 function dotenvValue(value: string): string {

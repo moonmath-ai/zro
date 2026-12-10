@@ -34,6 +34,17 @@ describe("the direct command language", () => {
     });
   });
 
+  it("launches Codex Security by name or alias with scan arguments", () => {
+    for (const name of ["codex-security", "cs", "sec"]) {
+      expect(parseArgs([name, "-m", "glm-5.3", "scan", "."])).toMatchObject({
+        command: "launch",
+        tool: "codex-security",
+        model: "glm-5.3",
+        extraArgs: ["scan", "."]
+      });
+    }
+  });
+
   it("supports memorable tool aliases and dry runs", () => {
     expect(parseArgs(["oc", "--dry-run"])).toMatchObject({
       command: "launch",
