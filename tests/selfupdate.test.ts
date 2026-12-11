@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { selfUpdate } from "../src/selfupdate.js";
+import { applySelfUpdate, selfUpdate } from "../src/selfupdate.js";
 import type { RunIo } from "../src/types.js";
 
 function sha256(contents: string): string {
@@ -66,6 +66,23 @@ describe("selfUpdate", () => {
     }
     expect(await text(stdout)).toContain("Updated zro from 0.4.2 to 0.5.0.");
     expect(await stagingLeftovers(execPath)).toEqual([]);
+  });
+
+  it("reports the installed version only when the binary was replaced", async () => {
+    const updated = makeIo(manifestFetcher(
+      { version: "0.5.0", platforms: { "linux-x64": { checksum: sha256("new-binary"), size: 10 } } },
+      "new-binary",
+    ));
+    expect(await applySelfUpdate(
+      { currentVersion: "0.4.2", platform: "linux-x64", execPath: await makeExecPath() },
+      updated.io,
+    )).toEqual({ code: 0, updatedTo: "0.5.0" });
+
+    const current = makeIo(manifestFetcher({ version: "0.4.2", platforms: {} }));
+    expect(await applySelfUpdate(
+      { currentVersion: "0.4.2", platform: "linux-x64", execPath: await makeExecPath() },
+      current.io,
+    )).toEqual({ code: 0 });
   });
 
   it("is a no-op when already up to date", async () => {

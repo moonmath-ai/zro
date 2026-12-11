@@ -57,6 +57,10 @@ zro status                # connection, installed tools, last session, usage
 - **Upgrade:** `zro update` or `zro install --upgrade`
   `zro install <tool> --upgrade` or `zro install claude@2.1.105` /
   `zro install claude --version 2.1.105` for an agent.
+- **Update prompt (release binary):** the standalone binary checks for a new release at most once a
+  day in the background, and on the next interactive launch offers **Update**, **Not now** (ask again
+  tomorrow), or **Skip this version**. Updating replaces the binary and re-runs your command. Set
+  `ZRO_NO_UPDATE_CHECK=1` to turn it off; it never runs in CI, pipes, `--json`, or `--dry-run`.
 - **Agent-assisted setup:** [SETUP_PROMPT.md](SETUP_PROMPT.md) has copy-paste prompts for end-user
   installs and local development checkouts.
 
