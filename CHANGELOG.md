@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Update prompt for the release binary.** When a newer release is out, interactive launches offer
+  to update, remind you tomorrow, or skip that version. The check runs in the background at most
+  once a day; `ZRO_NO_UPDATE_CHECK=1` turns it off.
+
 ## [0.5.0-beta.3] - 2026-12-07
 
 ### Changed

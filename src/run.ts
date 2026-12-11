@@ -55,6 +55,7 @@ import {
 import type { CliRequest, RunIo } from "./types.js";
 import { spawnCommand } from "./process.js";
 import { banner, chooseConnectMethod, chooseInstall, chooseTool, helpText, isTty, modelName, promptLine, theme } from "./ui.js";
+import { offerUpdate, refreshUpdateState, updateCheckEnabled } from "./update-check.js";
 import { readInstalledPackageVersion } from "./version.js";
 
 const tools: Record<ToolId, ToolModule> = {
@@ -106,6 +107,14 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
   if (request.command === "models") return models(request, io, env, colors);
   if (request.command === "proxy") return proxyCommand(request, io, env, colors);
   if (request.command === "feedback") return feedback(request, io, env, colors);
+
+  if (updateCheckEnabled(request, io, env)) {
+    const now = new Date();
+    void refreshUpdateState(io, env, now);
+    if (await offerUpdate(io, env, colors, now) === "updated") {
+      return spawnPlan({ command: io.execPath ?? process.execPath, args: argv }, io, env);
+    }
+  }
 
   if (request.command === "home") {
     if (!isTty(io.stdin) || !isTty(io.stdout)) {
@@ -1277,7 +1286,7 @@ async function writeLaunchFiles(plan: LaunchPlan): Promise<void> {
   }
 }
 
-async function spawnPlan(plan: LaunchPlan, io: RunIo, env: NodeJS.ProcessEnv): Promise<number> {
+async function spawnPlan(plan: Pick<LaunchPlan, "command" | "args" | "env">, io: RunIo, env: NodeJS.ProcessEnv): Promise<number> {
   const spawn = io.spawn ?? (nodeSpawn as SpawnProcess);
   const child = spawnCommand(spawn, io.platform ?? process.platform, plan.command, plan.args, {
     cwd: io.cwd,
