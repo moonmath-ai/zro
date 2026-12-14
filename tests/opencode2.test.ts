@@ -65,7 +65,7 @@ describe("OpenCode 2 config", () => {
     expect(provider.settings.apiKey).toBe("sk-zro");
   });
 
-  it("honors gateway endpoints and skips the MCP server in no-auth mode", () => {
+  it("honors gateway endpoints", () => {
     const gateway = "https://gateway.example/v1";
     const mcp = "https://gateway.example/mcp/zro";
     const config = buildOpenCode2Config({}, "sk-zro", TEST_MODELS, true, {
@@ -75,15 +75,6 @@ describe("OpenCode 2 config", () => {
     const provider = (config.providers as Record<string, any>)[PROVIDER_ID];
     expect(provider.settings.baseURL).toBe(gateway);
     expect((config.mcp as Record<string, any>).servers[PROVIDER_ID].url).toBe(mcp);
-
-    const noAuth = buildOpenCode2Config(
-      { mcp: { servers: { [PROVIDER_ID]: { type: "remote", url: "https://old.invalid" } } } },
-      "sk-zro",
-      TEST_MODELS,
-      true,
-      { noAuth: true },
-    );
-    expect((noAuth.mcp as Record<string, any>).servers[PROVIDER_ID]).toBeUndefined();
   });
 
   it("preserves existing provider headers", () => {
@@ -276,7 +267,6 @@ function context(
     inferenceRoot: "https://zro.moonmath.ai",
     inferenceBaseUrl: BASE_URL,
     mcpUrl: MCP_URL,
-    noAuth: false,
     env,
     model: "glm-5.3",
     models: TEST_MODELS,

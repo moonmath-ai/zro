@@ -22,7 +22,6 @@ export interface LoadedModelCatalog extends ModelCatalog {
 type CatalogOptions = {
   apiKey?: string;
   cacheRemote?: boolean;
-  noAuth?: boolean;
   inferenceRoot?: string;
   env: NodeJS.ProcessEnv;
   homeDir: string;
@@ -44,10 +43,9 @@ export class CatalogUnavailableError extends Error {
 }
 
 export async function loadModelCatalog(options: CatalogOptions): Promise<LoadedModelCatalog> {
-  if (options.noAuth) return loadPublicCatalog(options, options.inferenceRoot);
-  if (isCustomInferenceRoot(options.inferenceRoot, options.env)) {
+  if (options.inferenceRoot && isCustomInferenceRoot(options.inferenceRoot, options.env)) {
     if (!options.apiKey) {
-      throw new Error("Not logged in. Run zro login, set ZRO_API_KEY, or pass --no-auth.");
+      throw new Error("Not logged in. Run zro login or set ZRO_API_KEY.");
     }
     return loadPublicCatalog(options, options.inferenceRoot);
   }
@@ -125,12 +123,8 @@ function catalogRoot(env: NodeJS.ProcessEnv): string {
 
 async function loadPublicCatalog(
   options: CatalogOptions,
-  inferenceRoot: string | undefined,
+  inferenceRoot: string,
 ): Promise<LoadedModelCatalog> {
-  if (!inferenceRoot) {
-    throw new Error("No-auth mode needs an inference URL. Pass --inference-url or set ZRO_INFERENCE_URL.");
-  }
-
   let source: CatalogSource = "remote";
   let catalog: ModelCatalog | null = null;
   let fetchFailure: unknown;
@@ -172,14 +166,14 @@ async function fetchPublicCatalog(options: CatalogOptions): Promise<ModelCatalog
 async function fetchActiveModelIds(options: CatalogOptions, inferenceRoot: string): Promise<Set<string>> {
   const fetcher = options.fetch ?? globalThis.fetch;
   const root = inferenceRoot.replace(/\/+$/, "");
-  const headers = !options.noAuth && options.apiKey
+  const headers = options.apiKey
     ? { Authorization: `Bearer ${options.apiKey}` }
     : undefined;
   const response = await fetcher(`${root}/v1/models`, {
     ...(headers ? { headers } : {}),
     signal: AbortSignal.timeout(5_000),
   });
-  if (!options.noAuth && (response.status === 401 || response.status === 403)) {
+  if (response.status === 401 || response.status === 403) {
     await response.body?.cancel().catch(() => {});
     await invalidateModelCatalog(options).catch(() => {});
     throw new CatalogAuthenticationError(response.status);

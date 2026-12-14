@@ -63,7 +63,6 @@ function context(homeDir: string, model: string): LaunchContext {
     inferenceRoot: "https://zro.moonmath.ai",
     inferenceBaseUrl: "https://zro.moonmath.ai/v1",
     mcpUrl: "https://zro.moonmath.ai/mcp/zro",
-    noAuth: false,
     env: {},
     model,
     models: TIER_MODELS,

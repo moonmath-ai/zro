@@ -20,7 +20,6 @@ export const hermesTool: ToolModule = {
       ctx.model,
       ctx.inferenceBaseUrl,
       ctx.mcpUrl,
-      ctx.noAuth,
     );
     return {
       tool: "hermes",
@@ -53,7 +52,6 @@ function buildHermesConfig(
   selectedModel: string,
   baseUrl: string,
   mcpUrl: string,
-  noAuth: boolean,
 ): Record<string, unknown> {
   const next = { ...existing };
   const providers = Array.isArray(next.custom_providers) ? [...next.custom_providers] : [];
@@ -90,30 +88,23 @@ function buildHermesConfig(
   }
 
   const mcpServers = { ...(asPlainObject(next.mcp_servers) ?? {}) };
-  if (noAuth && !mcpUrl) {
-    delete mcpServers[PROVIDER_ID];
-    if (Object.keys(mcpServers).length) next.mcp_servers = mcpServers;
-    else delete next.mcp_servers;
-  } else {
-    const existingMcpServer = asPlainObject(mcpServers[PROVIDER_ID]) ?? {};
-    const { Authorization: _staleAuthorization, ...existingHeaders } = asPlainObject(existingMcpServer.headers) ?? {};
-    mcpServers[PROVIDER_ID] = {
-      ...existingMcpServer,
-      url: mcpUrl,
-      enabled: true,
-      headers: {
-        ...existingHeaders,
-        ...(noAuth ? {} : { Authorization: `Bearer \${${ZRO_ENV_KEY}}` })
-      },
-      tools: {
-        ...(asPlainObject(existingMcpServer.tools) ?? {}),
-        include: ["zro-web_search"],
-        resources: false,
-        prompts: false
-      }
-    };
-    next.mcp_servers = mcpServers;
-  }
+  const existingMcpServer = asPlainObject(mcpServers[PROVIDER_ID]) ?? {};
+  mcpServers[PROVIDER_ID] = {
+    ...existingMcpServer,
+    url: mcpUrl,
+    enabled: true,
+    headers: {
+      ...(asPlainObject(existingMcpServer.headers) ?? {}),
+      Authorization: `Bearer \${${ZRO_ENV_KEY}}`
+    },
+    tools: {
+      ...(asPlainObject(existingMcpServer.tools) ?? {}),
+      include: ["zro-web_search"],
+      resources: false,
+      prompts: false
+    }
+  };
+  next.mcp_servers = mcpServers;
 
   const existingModelConfig = asPlainObject(next.model) ?? {};
   // Hermes' per-launch output cap is top-level model.max_tokens (provider

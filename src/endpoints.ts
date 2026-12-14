@@ -29,14 +29,8 @@ export function normalizeInferenceRoot(value: string, label = "inference URL"): 
 export function resolveInference(
   env: NodeJS.ProcessEnv,
   flagValue?: string,
-  requireExplicit = false,
 ): ResolvedInference {
   const explicit = flagValue ?? env.ZRO_INFERENCE_URL;
-  if (requireExplicit && !explicit) {
-    throw new Error(
-      "No-auth mode needs an inference URL. Pass --inference-url or set ZRO_INFERENCE_URL.",
-    );
-  }
   const raw = explicit ?? env.ZRO_ENDPOINT_ROOT ?? DEFAULT_ENDPOINT_ROOT;
   const root = normalizeInferenceRoot(raw);
   return { root, baseUrl: `${root}/v1`, isOverride: Boolean(explicit) };
@@ -63,8 +57,4 @@ export function resolveMcpUrl(env: NodeJS.ProcessEnv, inference?: ResolvedInfere
   if (env.ZRO_MCP_URL) return env.ZRO_MCP_URL;
   const root = inference?.isOverride ? inference.root : resolveControlPlaneRoot(env);
   return `${root}/mcp/zro`;
-}
-
-export function isNoAuth(requestValue: boolean | undefined, env: NodeJS.ProcessEnv): boolean {
-  return requestValue === true || env.ZRO_NO_AUTH === "1";
 }

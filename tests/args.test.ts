@@ -175,25 +175,21 @@ describe("the direct command language", () => {
 });
 
 describe("alternate inference endpoint arguments", () => {
-  it("parses inference URL overrides and no-auth mode", () => {
+  it("parses inference URL overrides", () => {
     expect(parseArgs([
       "claude",
       "--inference-url",
       "https://gateway.example/v1/",
-      "--no-auth",
     ])).toMatchObject({
       command: "launch",
       tool: "claude",
       inferenceUrl: "https://gateway.example",
-      noAuth: true,
     });
     expect(parseArgs([
       "models",
-      "--no-auth",
       "--inference-url=https://gateway.example/v1",
     ])).toMatchObject({
       command: "models",
-      noAuth: true,
       inferenceUrl: "https://gateway.example",
     });
   });

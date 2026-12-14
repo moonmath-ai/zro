@@ -35,14 +35,6 @@ describe("inference endpoints", () => {
     expect(resolveInference(env, "https://flag.example").baseUrl).toBe("https://flag.example/v1");
   });
 
-  it("requires an explicit override in no-auth mode", () => {
-    expect(() => resolveInference({ ZRO_ENDPOINT_ROOT: "https://endpoint.example" }, undefined, true))
-      .toThrow("No-auth mode needs an inference URL");
-    expect(resolveInference({ ZRO_INFERENCE_URL: "https://env.example" }, undefined, true).root)
-      .toBe("https://env.example");
-    expect(resolveInference({}, "https://flag.example", true).root).toBe("https://flag.example");
-  });
-
   it("identifies custom inference roots without mistaking ZRO_AUTH_URL overrides", () => {
     expect(isCustomInferenceRoot(undefined, {})).toBe(false);
     expect(isCustomInferenceRoot("https://zro.moonmath.ai", {})).toBe(false);
