@@ -28,9 +28,14 @@ type CatalogOptions = {
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 };
 
+const SIGNED_OUT_CATALOG_ERROR = "No model catalog is available. Run zro login or set ZRO_API_KEY.";
+
 export class CatalogAuthenticationError extends Error {
-  constructor(public readonly status: number) {
-    super(`Zro rejected the API key (HTTP ${status}).`);
+  constructor(
+    public readonly status: number,
+    public readonly endpointRoot?: string,
+  ) {
+    super(`${endpointRoot ?? "Zro"} rejected the API key (HTTP ${status}).`);
     this.name = "CatalogAuthenticationError";
   }
 }
@@ -45,9 +50,9 @@ export class CatalogUnavailableError extends Error {
 export async function loadModelCatalog(options: CatalogOptions): Promise<LoadedModelCatalog> {
   if (options.inferenceRoot && isCustomInferenceRoot(options.inferenceRoot, options.env)) {
     if (!options.apiKey) {
-      throw new Error("Not logged in. Run zro login or set ZRO_API_KEY.");
+      throw new Error(SIGNED_OUT_CATALOG_ERROR);
     }
-    return loadPublicCatalog(options, options.inferenceRoot);
+    return loadPublicCatalog(options, options.inferenceRoot, options.apiKey);
   }
 
   let fetchFailure: unknown;
@@ -73,14 +78,24 @@ export async function loadModelCatalog(options: CatalogOptions): Promise<LoadedM
   if (fetchFailure) {
     throw new CatalogUnavailableError(fetchFailure instanceof Error ? fetchFailure.message : String(fetchFailure));
   }
-  throw new Error("No model catalog is available. Run zro login to load models.");
+  throw new Error(SIGNED_OUT_CATALOG_ERROR);
 }
 
 export async function invalidateModelCatalog(
   options: Pick<CatalogOptions, "env" | "homeDir">,
 ): Promise<void> {
+  await removeOptionalCacheFile(modelCatalogCachePath(options));
+}
+
+export async function invalidatePublicModelCatalog(
+  options: Pick<CatalogOptions, "env" | "homeDir">,
+): Promise<void> {
+  await removeOptionalCacheFile(publicModelCatalogCachePath(options));
+}
+
+async function removeOptionalCacheFile(filePath: string): Promise<void> {
   try {
-    await fs.rm(modelCatalogCachePath(options));
+    await fs.rm(filePath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
     throw error;
@@ -124,6 +139,7 @@ function catalogRoot(env: NodeJS.ProcessEnv): string {
 async function loadPublicCatalog(
   options: CatalogOptions,
   inferenceRoot: string,
+  apiKey: string,
 ): Promise<LoadedModelCatalog> {
   let source: CatalogSource = "remote";
   let catalog: ModelCatalog | null = null;
@@ -147,7 +163,7 @@ async function loadPublicCatalog(
     );
   }
 
-  const activeIds = await fetchActiveModelIds(options, inferenceRoot);
+  const activeIds = await fetchActiveModelIds(options, inferenceRoot, apiKey);
   return { ...intersectCatalog(catalog, activeIds), source };
 }
 
@@ -163,20 +179,21 @@ async function fetchPublicCatalog(options: CatalogOptions): Promise<ModelCatalog
   return parseModelCatalog(await response.json());
 }
 
-async function fetchActiveModelIds(options: CatalogOptions, inferenceRoot: string): Promise<Set<string>> {
+async function fetchActiveModelIds(
+  options: CatalogOptions,
+  inferenceRoot: string,
+  apiKey: string,
+): Promise<Set<string>> {
   const fetcher = options.fetch ?? globalThis.fetch;
   const root = inferenceRoot.replace(/\/+$/, "");
-  const headers = options.apiKey
-    ? { Authorization: `Bearer ${options.apiKey}` }
-    : undefined;
   const response = await fetcher(`${root}/v1/models`, {
-    ...(headers ? { headers } : {}),
+    headers: { Authorization: `Bearer ${apiKey}` },
     signal: AbortSignal.timeout(5_000),
   });
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel().catch(() => {});
-    await invalidateModelCatalog(options).catch(() => {});
-    throw new CatalogAuthenticationError(response.status);
+    await invalidatePublicModelCatalog(options).catch(() => {});
+    throw new CatalogAuthenticationError(response.status, root);
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});

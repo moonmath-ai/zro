@@ -54,6 +54,7 @@ import { readPreferences, writePreferences } from "./preferences.js";
 import {
   CatalogAuthenticationError,
   invalidateModelCatalog,
+  invalidatePublicModelCatalog,
   loadModelCatalog,
   type CatalogSource,
   type LoadedModelCatalog,
@@ -462,9 +463,14 @@ async function verifyApiKey(
   if (response.ok) return true;
 
   if (status === 401 || status === 403) {
-    await invalidateModelCatalog({ env, homeDir: io.homeDir }).catch(() => {});
+    const customInference = isCustomInferenceRoot(inferenceRoot, env);
+    await (customInference
+      ? invalidatePublicModelCatalog({ env, homeDir: io.homeDir })
+      : invalidateModelCatalog({ env, homeDir: io.homeDir })
+    ).catch(() => {});
+    const target = customInference ? inferenceRoot : "Zro";
     io.stderr.write(
-      `Authentication failed: Zro rejected the API key (HTTP ${status}). ` +
+      `Authentication failed: ${target} rejected the API key (HTTP ${status}). ` +
       `Run zro login --manual with a valid API key. Agent was not started.\n`,
     );
     return false;
@@ -748,16 +754,19 @@ async function status(
     : customInference
       ? await probeInferenceGatewayStatus(credential, io, inference.root)
       : await fetchAccountStatus(credential, io, env);
-  const connected = source !== "none" && accountResult.state !== "rejected";
+  const connected = source !== "none" && accountResult.state !== "rejected" && accountResult.state !== "unreachable";
   if (accountResult.state === "rejected") {
-    await invalidateModelCatalog({ homeDir: io.homeDir, env }).catch(() => {});
+    await (customInference
+      ? invalidatePublicModelCatalog({ homeDir: io.homeDir, env })
+      : invalidateModelCatalog({ homeDir: io.homeDir, env })
+    ).catch(() => {});
   }
   if (output === "json") {
     io.stdout.write(`${JSON.stringify({
       connected,
       credentialSource: source,
       credentialPath: credentialFilePath({ homeDir: io.homeDir, env }),
-      ...(customInference ? { inferenceUrl: inference.root } : {}),
+      inferenceUrl: customInference ? inference.root : null,
       accountStatus: accountResult.state,
       account: accountResult.state === "available" ? accountResult.account : null,
       lastSession: preferences.lastTool && preferences.lastModel
@@ -776,6 +785,8 @@ async function status(
   } else if (accountResult.state === "rejected") {
     io.stdout.write(`  ${colors.muted("◇")} API key rejected\n`);
     io.stdout.write(`    ${colors.muted("Run")} zro login --manual ${colors.muted("with a valid key")}\n`);
+  } else if (accountResult.state === "unreachable") {
+    io.stdout.write(`  ${colors.muted("◇")} Gateway unreachable ${colors.muted(`(${accountResult.detail})`)}\n`);
   } else {
     io.stdout.write(`  ${colors.good("◆")} ${colors.strong(source)} ${colors.muted(maskKey(credential!))}\n`);
   }
@@ -842,7 +853,8 @@ type AccountStatus = {
 type AccountStatusResult =
   | { state: "available"; account: AccountStatus }
   | { state: "rejected" }
-  | { state: "unavailable" };
+  | { state: "unavailable" }
+  | { state: "unreachable"; detail: string };
 
 async function probeInferenceGatewayStatus(
   apiKey: string,
@@ -859,9 +871,12 @@ async function probeInferenceGatewayStatus(
     if (response.status === 401 || response.status === 403) {
       return { state: "rejected" };
     }
+    if (!response.ok) {
+      return { state: "unreachable", detail: `HTTP ${response.status}` };
+    }
     return { state: "unavailable" };
-  } catch {
-    return { state: "unavailable" };
+  } catch (error) {
+    return { state: "unreachable", detail: messageOf(error) };
   }
 }
 
@@ -1106,6 +1121,15 @@ async function feedback(
     return 1;
   }
 
+  let customInference = false;
+  try {
+    const inference = resolveInference(env, request.inferenceUrl);
+    customInference = isCustomInferenceRoot(inference.root, env);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
+    return 1;
+  }
+
   let apiKey: string;
   try {
     apiKey = (await resolveApiKey({ env, homeDir: io.homeDir })).apiKey;
@@ -1139,11 +1163,21 @@ async function feedback(
     });
     await response.body?.cancel().catch(() => {});
     if (!response.ok) {
+      if ((response.status === 401 || response.status === 403) && customInference) {
+        io.stderr.write(
+          `Could not send feedback (HTTP ${response.status}): ` +
+          `feedback uses the main Zro control plane (${endpointRoot}) and requires a valid Zro API key.\n`,
+        );
+        return 1;
+      }
       io.stderr.write(`Could not send feedback (HTTP ${response.status}). Please try again later.\n`);
       return 1;
     }
   } catch (error) {
-    io.stderr.write(`Could not send feedback: ${messageOf(error)}\n`);
+    const detail = customInference
+      ? `${messageOf(error)} (feedback uses the main Zro control plane at ${endpointRoot})`
+      : messageOf(error);
+    io.stderr.write(`Could not send feedback: ${detail}\n`);
     return 1;
   }
 

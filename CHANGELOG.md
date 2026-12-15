@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Authenticated `--inference-url` for dedicated gateways.** Dedicated gateways now authenticate
+  with your regular Zro API key (`zro login` or `ZRO_API_KEY`). Setting `--inference-url` or
+  `ZRO_INFERENCE_URL` loads public model metadata from `/api/cli/models/public`, intersects it with
+  the gateway's authenticated `/v1/models` list, routes MCP to `<inference-url>/mcp/zro` (unless
+  `ZRO_MCP_URL` is set), and lets `zro status --inference-url` check authentication and
+  reachability against that gateway.
+
+### Removed
+
+- **`--no-auth` and `ZRO_NO_AUTH`.** Unauthenticated gateway mode has been removed now that
+  dedicated gateways use standard API key authentication.
+
 ## [0.5.0-beta.3] - 2026-12-07
 
 ### Changed

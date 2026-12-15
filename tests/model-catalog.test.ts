@@ -168,13 +168,14 @@ describe("dynamic model catalog", () => {
       .rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("throws CatalogAuthenticationError when a custom inference gateway rejects the API key", async () => {
+  it("throws CatalogAuthenticationError naming the gateway and invalidates only the public cache", async () => {
     const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-catalog-custom-auth-"));
-    const cachePath = modelCatalogCachePath({ env: {}, homeDir });
-    await fs.mkdir(path.dirname(cachePath), { recursive: true });
-    await fs.writeFile(cachePath, JSON.stringify(dynamicCatalog));
+    const mainCachePath = modelCatalogCachePath({ env: {}, homeDir });
+    const publicCachePath = publicModelCatalogCachePath({ env: {}, homeDir });
+    await fs.mkdir(path.dirname(mainCachePath), { recursive: true });
+    await fs.writeFile(mainCachePath, JSON.stringify(dynamicCatalog));
 
-    await expect(loadModelCatalog({
+    const attempt = loadModelCatalog({
       apiKey: "sk-bad-gateway-key",
       inferenceRoot: "https://gateway.example",
       env: {},
@@ -189,7 +190,32 @@ describe("dynamic model catalog", () => {
         }
         throw new Error(`Unexpected request: ${url}`);
       },
-    })).rejects.toBeInstanceOf(CatalogAuthenticationError);
-    await expect(fs.stat(cachePath)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+    await expect(attempt).rejects.toBeInstanceOf(CatalogAuthenticationError);
+    await expect(attempt).rejects.toMatchObject({
+      status: 401,
+      endpointRoot: "https://gateway.example",
+      message: "https://gateway.example rejected the API key (HTTP 401).",
+    });
+    await expect(fs.stat(publicCachePath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(mainCachePath)).resolves.toBeTruthy();
+  });
+
+  it("uses the same signed-out error for default and custom inference roots", async () => {
+    const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-catalog-signed-out-"));
+    let defaultMessage = "";
+    let customMessage = "";
+    try {
+      await loadModelCatalog({ env: {}, homeDir });
+    } catch (error) {
+      defaultMessage = (error as Error).message;
+    }
+    try {
+      await loadModelCatalog({ env: {}, homeDir, inferenceRoot: "https://gateway.example" });
+    } catch (error) {
+      customMessage = (error as Error).message;
+    }
+    expect(defaultMessage).toContain("Run zro login");
+    expect(customMessage).toBe(defaultMessage);
   });
 });

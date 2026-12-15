@@ -79,23 +79,29 @@ zro logout                   # remove the stored login
 
 ### Alternate inference URL
 
-Point inference at another OpenAI-compatible gateway with `--inference-url` or
-`ZRO_INFERENCE_URL`. A root URL or one ending in `/v1` both work; trailing slashes are
-normalized.
+Point inference at a dedicated Zro gateway or another OpenAI-compatible gateway with
+`--inference-url` or `ZRO_INFERENCE_URL`. A root URL or one ending in `/v1` both work;
+trailing slashes are normalized. Use `https://` for non-localhost overrides so API keys
+are never sent in cleartext.
 
 ```bash
 zro claude --inference-url https://gateway.example
 ZRO_INFERENCE_URL=https://gateway.example zro codex
+zro status --inference-url https://gateway.example
 ```
 
 Precedence is `--inference-url` > `ZRO_INFERENCE_URL` > `ZRO_ENDPOINT_ROOT` >
-`https://zro.moonmath.ai`. With an authenticated API key (either a main Zro key or a
-dedicated-gateway key), `--inference-url` / `ZRO_INFERENCE_URL` loads public model
-metadata from `/api/cli/models/public` (cached at `~/.cache/zro/model-catalog-public.json`,
-without sending your key to the main control plane), intersects it with the gateway's
-authenticated `/v1/models` list, verifies the key against `<inference-url>/v1/models`, and
-routes MCP to `<inference-url>/mcp/zro` (unless `ZRO_MCP_URL` is set). Login and feedback
-stay on `ZRO_AUTH_URL` / `ZRO_ENDPOINT_ROOT`.
+`https://zro.moonmath.ai`. Sign in once with `zro login` or set `ZRO_API_KEY` — your
+regular Zro API key works directly on dedicated Zro gateways (or set `ZRO_API_KEY` to a
+gateway-specific key when targeting another compatible endpoint). With an override set,
+`zro` loads public model metadata from `/api/cli/models/public` (cached at
+`~/.cache/zro/model-catalog-public.json`, without sending your key to the main control
+plane), intersects it with the gateway's authenticated `/v1/models` list, verifies the
+key against `<inference-url>/v1/models`, and routes MCP to `<inference-url>/mcp/zro`
+(set `ZRO_MCP_URL` to override if the gateway does not serve `/mcp/zro`).
+`zro status --inference-url` checks authentication and reachability against that gateway.
+`zro login` and `zro feedback` stay on the main Zro control plane (`ZRO_AUTH_URL` /
+`ZRO_ENDPOINT_ROOT`) and require a Zro API key.
 
 ### End-to-end encrypted prompts (beta)
 
