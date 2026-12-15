@@ -7,8 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### Changed
 
+- **End-to-end encrypted prompts (`--e2ee` / `zro proxy`) graduated from beta.** Post-quantum
+  X-Wing (`zro-hpke-v2`) prompt and completion encryption with dual Ed25519 + ML-DSA-65 manifest
+  verification is now part of the stable `0.5.0` release.
 - **Authenticated `--inference-url` for dedicated gateways.** Dedicated gateways now authenticate
   with your regular Zro API key (`zro login` or `ZRO_API_KEY`). Setting `--inference-url` or
   `ZRO_INFERENCE_URL` routes inference, model listing (`zro models`), key verification, and MCP

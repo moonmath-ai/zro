@@ -102,7 +102,7 @@ directly on dedicated Zro gateways, and you can pass a gateway-specific key via
 - `zro status --inference-url` checks authentication and reachability against that gateway.
 - `zro login` and `zro feedback` continue to use `https://zro.moonmath.ai`.
 
-### End-to-end encrypted prompts (beta)
+### End-to-end encrypted prompts
 
 Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
 are encrypted on the GPU nodes and decrypted only on your machine. Gateways and load balancers
