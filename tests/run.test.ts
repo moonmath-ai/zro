@@ -1094,7 +1094,7 @@ describe("zro experience", () => {
     expect(feedbackCode).toBe(1);
     const feedbackError = await streamText(feedbackStderr);
     expect(feedbackError).toContain("HTTP 401");
-    expect(feedbackError).toContain("main Zro control plane (https://zro.moonmath.ai)");
+    expect(feedbackError).toContain("feedback is sent to https://zro.moonmath.ai");
   });
 });
 

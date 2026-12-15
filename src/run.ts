@@ -1166,7 +1166,7 @@ async function feedback(
       if ((response.status === 401 || response.status === 403) && customInference) {
         io.stderr.write(
           `Could not send feedback (HTTP ${response.status}): ` +
-          `feedback uses the main Zro control plane (${endpointRoot}) and requires a valid Zro API key.\n`,
+          `feedback is sent to ${endpointRoot} and requires a valid Zro API key.\n`,
         );
         return 1;
       }
@@ -1175,7 +1175,7 @@ async function feedback(
     }
   } catch (error) {
     const detail = customInference
-      ? `${messageOf(error)} (feedback uses the main Zro control plane at ${endpointRoot})`
+      ? `${messageOf(error)} (feedback is sent to ${endpointRoot})`
       : messageOf(error);
     io.stderr.write(`Could not send feedback: ${detail}\n`);
     return 1;
