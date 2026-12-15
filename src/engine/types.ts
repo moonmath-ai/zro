@@ -4,7 +4,7 @@ import type { SUPPORTED_TOOLS } from "./constants.js";
 import type { ZroModel } from "./constants.js";
 
 export type ToolId = (typeof SUPPORTED_TOOLS)[number];
-export type ApiKeySource = "flag" | "env" | "stored" | "none";
+export type ApiKeySource = "flag" | "env" | "stored";
 
 export interface LaunchContext {
   apiKey: string;
@@ -12,7 +12,6 @@ export interface LaunchContext {
   inferenceRoot: string;
   inferenceBaseUrl: string;
   mcpUrl: string;
-  noAuth: boolean;
   /** Inference goes through this launch's local E2EE proxy. */
   e2ee?: boolean;
   env: NodeJS.ProcessEnv;

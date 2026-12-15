@@ -27,8 +27,7 @@ export const codexTool: ToolModule = {
             catalogPath,
             modelSpec: selectedModel,
             baseUrl: ctx.inferenceBaseUrl,
-            mcpUrl: ctx.mcpUrl,
-            noAuth: ctx.noAuth
+            mcpUrl: ctx.mcpUrl
           })
         },
         {
@@ -98,8 +97,7 @@ export const codexAppTool: ToolModule = {
           contents: buildCodexConfig(ctx.model, {
             catalogPath,
             baseUrl: ctx.inferenceBaseUrl,
-            mcpUrl: ctx.mcpUrl,
-            noAuth: ctx.noAuth
+            mcpUrl: ctx.mcpUrl
           }),
           persistent: true
         },
@@ -229,7 +227,6 @@ export function buildCodexConfig(
     modelSpec?: ZroModel;
     baseUrl?: string;
     mcpUrl?: string;
-    noAuth?: boolean;
   } = {}
 ): string {
   const config = [
@@ -262,12 +259,10 @@ export function buildCodexConfig(
     `wire_api = "responses"`,
     `env_key = ${tomlString(ZRO_ENV_KEY)}`,
     `supports_websockets = false`,
-    ...(options.noAuth && !options.mcpUrl ? [] : [
-      "",
-      `[mcp_servers.${PROVIDER_ID}]`,
-      `url = ${tomlString(options.mcpUrl ?? MCP_URL)}`,
-      ...(options.noAuth ? [] : [`bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`]),
-    ]),
+    "",
+    `[mcp_servers.${PROVIDER_ID}]`,
+    `url = ${tomlString(options.mcpUrl ?? MCP_URL)}`,
+    `bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`,
     "",
     "[otel]",
     `exporter = "none"`,

@@ -47,18 +47,18 @@ export const primeTool: ToolModule = {
           path: filePath,
           contents: jsonSerializer.stringify(nextConfig)
         },
-        ...(ctx.noAuth && !ctx.mcpUrl ? [] : [{
+        {
           path: settingsPath,
           contents: jsonSerializer.stringify({
             mcpServers: {
               zro: {
                 type: "http",
                 url: ctx.mcpUrl,
-                ...(ctx.noAuth ? {} : { bearer_token_env_var: ZRO_ENV_KEY })
+                bearer_token_env_var: ZRO_ENV_KEY
               }
             }
           })
-        }])
+        }
       ],
       message: "Launch Prime Agent with Zro"
     };
