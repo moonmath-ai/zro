@@ -15,46 +15,64 @@ export interface SelfUpdateArgs {
   execPath: string;
 }
 
-interface ReleaseManifest {
+export interface ReleaseManifest {
   version: string;
   platforms: Record<string, { checksum: string; size: number }>;
 }
 
+export interface SelfUpdateResult {
+  code: number;
+  updatedTo?: string;
+}
+
+export async function fetchReleaseManifest(io: RunIo, timeoutMs = 15_000): Promise<ReleaseManifest> {
+  const fetcher = io.fetch ?? globalThis.fetch;
+  const response = await fetcher(`${releaseBase(io.env)}/manifest.json`, {
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) {
+    throw new Error(`could not download the release manifest (HTTP ${response.status})`);
+  }
+  const manifest = await response.json() as ReleaseManifest;
+  if (!manifest || typeof manifest.version !== "string" || typeof manifest.platforms !== "object") {
+    throw new Error("the release manifest is malformed");
+  }
+  return manifest;
+}
+
 export async function selfUpdate(args: SelfUpdateArgs, io: RunIo): Promise<number> {
+  return (await applySelfUpdate(args, io)).code;
+}
+
+export async function applySelfUpdate(args: SelfUpdateArgs, io: RunIo): Promise<SelfUpdateResult> {
   const fetcher = io.fetch ?? globalThis.fetch;
   const base = releaseBase(io.env);
   const guidance = installerGuidance(args.currentVersion);
   let manifest: ReleaseManifest;
   try {
-    const response = await fetcher(`${base}/manifest.json`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) {
-      throw new Error(`could not download the release manifest (HTTP ${response.status})`);
-    }
-    manifest = await response.json() as ReleaseManifest;
+    manifest = await fetchReleaseManifest(io);
   } catch (error) {
     io.stderr.write(failure(error, guidance));
-    return 1;
+    return { code: 1 };
   }
 
   const comparison = compareVersions(manifest.version, args.currentVersion);
   if (comparison === 0) {
     io.stdout.write(`zro ${args.currentVersion} is up to date.\n`);
-    return 0;
+    return { code: 0 };
   }
   if (comparison < 0) {
     io.stdout.write(
       `zro ${args.currentVersion} is newer than the latest release (${manifest.version}); nothing to update.\n`,
     );
-    return 0;
+    return { code: 0 };
   }
 
   const entry = manifest.platforms[args.platform];
   if (!entry) {
     io.stderr.write(`The latest release (${manifest.version}) has no ${args.platform} binary.\n`);
     io.stderr.write("Install with npm instead: npm install --global @moonmath-ai/zro\n");
-    return 1;
+    return { code: 1 };
   }
 
   let buffer: Buffer;
@@ -68,14 +86,14 @@ export async function selfUpdate(args: SelfUpdateArgs, io: RunIo): Promise<numbe
     buffer = Buffer.from(await response.arrayBuffer());
   } catch (error) {
     io.stderr.write(failure(error, guidance));
-    return 1;
+    return { code: 1 };
   }
 
   const checksum = createHash("sha256").update(buffer).digest("hex");
   if (buffer.byteLength !== entry.size || checksum !== entry.checksum) {
     io.stderr.write(`The downloaded update for ${args.platform} failed verification.\n`);
     io.stderr.write(guidance);
-    return 1;
+    return { code: 1 };
   }
 
   // Staged next to the target so the final rename stays on one filesystem and is
@@ -89,10 +107,10 @@ export async function selfUpdate(args: SelfUpdateArgs, io: RunIo): Promise<numbe
   } catch (error) {
     await fs.rm(staging, { force: true });
     io.stderr.write(failure(error, guidance));
-    return 1;
+    return { code: 1 };
   }
   io.stdout.write(`Updated zro from ${args.currentVersion} to ${manifest.version}.\n`);
-  return 0;
+  return { code: 0, updatedTo: manifest.version };
 }
 
 function installerGuidance(version: string): string {
@@ -109,7 +127,7 @@ function failure(error: unknown, guidance: string): string {
   return `Could not update zro: ${message}.\n\n${guidance}`;
 }
 
-function compareVersions(a: string, b: string): number {
+export function compareVersions(a: string, b: string): number {
   const [aCore, aPre] = splitVersion(a);
   const [bCore, bPre] = splitVersion(b);
   for (let index = 0; index < 3; index += 1) {
