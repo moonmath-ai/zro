@@ -7,7 +7,7 @@ import {
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { NO_AUTH_PLACEHOLDER_KEY, ZRO_ENV_KEY, type ZroModel } from "./engine/constants.js";
+import { ZRO_ENV_KEY, type ZroModel } from "./engine/constants.js";
 import {
   credentialFilePath,
   deleteStoredApiKey,
@@ -42,13 +42,20 @@ import {
   supportedE2eeModels,
 } from "./e2ee.js";
 import { startE2eeProxy, type RunningE2eeProxy } from "./e2ee-proxy.js";
-import { isNoAuth, resolveControlPlaneRoot, resolveInference, resolveMcpUrl } from "./endpoints.js";
+import {
+  isCustomInferenceRoot,
+  resolveControlPlaneRoot,
+  resolveInference,
+  resolveMcpUrl,
+  type ResolvedInference,
+} from "./endpoints.js";
 import { describeTool } from "./catalog.js";
 import { commandExists, ensureHarnessInstalled, install } from "./install.js";
 import { readPreferences, writePreferences } from "./preferences.js";
 import {
   CatalogAuthenticationError,
   invalidateModelCatalog,
+  invalidatePublicModelCatalog,
   loadModelCatalog,
   type CatalogSource,
   type LoadedModelCatalog,
@@ -145,7 +152,6 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
       extraArgs: [],
       aliases: request.aliases,
       inferenceUrl: request.inferenceUrl,
-      noAuth: request.noAuth,
       ...(request.e2ee ? { e2ee: true } : {}),
       ...(request.e2eeRootPubkey !== undefined ? { e2eeRootPubkey: request.e2eeRootPubkey } : {}),
     };
@@ -160,35 +166,30 @@ async function launch(
   env: NodeJS.ProcessEnv,
   colors: ReturnType<typeof theme>
 ): Promise<number> {
-  const noAuth = isNoAuth(request.noAuth, env);
   let inference: ReturnType<typeof resolveInference>;
   let mcpUrl: string;
   try {
-    inference = resolveInference(env, request.inferenceUrl, noAuth);
-    mcpUrl = noAuth ? env.ZRO_MCP_URL || "" : resolveMcpUrl(env);
+    inference = resolveInference(env, request.inferenceUrl);
+    mcpUrl = resolveMcpUrl(env, inference);
   } catch (error) {
     io.stderr.write(`${messageOf(error)}\n`);
     return 1;
   }
 
   let key;
-  if (noAuth) {
-    key = { apiKey: NO_AUTH_PLACEHOLDER_KEY, source: "none" as const };
-  } else {
-    try {
-      key = await resolveApiKey({ flagValue: request.apiKey, env, homeDir: io.homeDir });
-    } catch {
-      if (!isTty(io.stdin) || !isTty(io.stdout)) {
-        io.stderr.write("Not logged in. Run zro login or set ZRO_API_KEY.\n");
-        return 1;
-      }
-      const connected = await connectInteractively(io, env, colors);
-      if (typeof connected === "number") return connected;
-      key = connected;
+  try {
+    key = await resolveApiKey({ flagValue: request.apiKey, env, homeDir: io.homeDir });
+  } catch {
+    if (!isTty(io.stdin) || !isTty(io.stdout)) {
+      io.stderr.write("Not logged in. Run zro login or set ZRO_API_KEY.\n");
+      return 1;
     }
+    const connected = await connectInteractively(io, env, colors);
+    if (typeof connected === "number") return connected;
+    key = connected;
   }
 
-  if (request.apiKey && !noAuth) {
+  if (request.apiKey) {
     io.stderr.write(`Note: --api-key can land in shell history. Prefer zro login or ${ZRO_ENV_KEY}.\n`);
   }
 
@@ -196,7 +197,6 @@ async function launch(
   try {
     catalog = await loadModelCatalog({
       apiKey: key.apiKey,
-      noAuth,
       inferenceRoot: inference.root,
       env,
       homeDir: io.homeDir,
@@ -311,7 +311,6 @@ async function launch(
         inferenceRoot: dryInference.root,
         inferenceBaseUrl: dryInference.baseUrl,
         mcpUrl,
-        noAuth,
         ...(e2eeEnabled ? { e2ee: true } : {}),
         env,
         model,
@@ -336,7 +335,7 @@ async function launch(
     return 0;
   }
 
-  if (!noAuth && !await verifyApiKey(key.apiKey, io, env, inference.root)) {
+  if (!await verifyApiKey(key.apiKey, io, env, inference.root)) {
     return 1;
   }
 
@@ -367,7 +366,6 @@ async function launch(
         inferenceRoot: activeInference.root,
         inferenceBaseUrl: activeInference.baseUrl,
         mcpUrl,
-        noAuth,
         ...(e2eeEnabled ? { e2ee: true } : {}),
         env,
         model,
@@ -467,9 +465,14 @@ async function verifyApiKey(
   if (response.ok) return true;
 
   if (status === 401 || status === 403) {
-    await invalidateModelCatalog({ env, homeDir: io.homeDir }).catch(() => {});
+    const customInference = isCustomInferenceRoot(inferenceRoot, env);
+    await (customInference
+      ? invalidatePublicModelCatalog({ env, homeDir: io.homeDir })
+      : invalidateModelCatalog({ env, homeDir: io.homeDir })
+    ).catch(() => {});
+    const target = customInference ? inferenceRoot : "Zro";
     io.stderr.write(
-      `Authentication failed: Zro rejected the API key (HTTP ${status}). ` +
+      `Authentication failed: ${target} rejected the API key (HTTP ${status}). ` +
       `Run zro login --manual with a valid API key. Agent was not started.\n`,
     );
     return false;
@@ -734,54 +737,38 @@ async function status(
 ): Promise<number> {
   const output = request.output;
   const preferences = await readPreferences({ homeDir: io.homeDir, env });
-  if (isNoAuth(request.noAuth, env)) {
-    let inferenceRoot: string | undefined;
-    try {
-      inferenceRoot = resolveInference(env, request.inferenceUrl).root;
-    } catch {
-      inferenceRoot = undefined;
-    }
-    if (output === "json") {
-      io.stdout.write(`${JSON.stringify({
-        connected: false,
-        mode: "no-auth",
-        noAuth: true,
-        credentialSource: "none",
-        inferenceUrl: inferenceRoot ?? null,
-        lastSession: preferences.lastTool && preferences.lastModel
-          ? { tool: preferences.lastTool, model: preferences.lastModel }
-          : null,
-      }, null, 2)}\n`);
-      return 0;
-    }
 
-    io.stdout.write(`${banner(colors)}\n`);
-    io.stdout.write(`\n${colors.muted("CONNECTION")}\n`);
-    io.stdout.write(`  ${colors.good("◆")} ${colors.strong("No-auth gateway mode")}\n`);
-    if (inferenceRoot) {
-      io.stdout.write(`    ${colors.muted(inferenceRoot)}\n`);
-    }
-    io.stdout.write(`\n${colors.muted("LAST SESSION")}\n`);
-    printLastSession(preferences, io, colors);
-    return 0;
+  let inference: ResolvedInference;
+  try {
+    inference = resolveInference(env, request.inferenceUrl);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
+    return 1;
   }
+  const customInference = isCustomInferenceRoot(inference.root, env);
 
   const stored = await readStoredApiKey({ homeDir: io.homeDir, env });
   const envKey = env[ZRO_ENV_KEY];
   const source = envKey ? "environment" : stored ? "stored" : "none";
   const credential = envKey ?? stored;
-  const accountResult = credential
-    ? await fetchAccountStatus(credential, io, env)
-    : { state: "not_connected" } as const;
-  const connected = source !== "none" && accountResult.state !== "rejected";
+  const accountResult = !credential
+    ? { state: "not_connected" } as const
+    : customInference
+      ? await probeInferenceGatewayStatus(credential, io, inference.root)
+      : await fetchAccountStatus(credential, io, env);
+  const connected = source !== "none" && accountResult.state !== "rejected" && accountResult.state !== "unreachable";
   if (accountResult.state === "rejected") {
-    await invalidateModelCatalog({ homeDir: io.homeDir, env }).catch(() => {});
+    await (customInference
+      ? invalidatePublicModelCatalog({ homeDir: io.homeDir, env })
+      : invalidateModelCatalog({ homeDir: io.homeDir, env })
+    ).catch(() => {});
   }
   if (output === "json") {
     io.stdout.write(`${JSON.stringify({
       connected,
       credentialSource: source,
       credentialPath: credentialFilePath({ homeDir: io.homeDir, env }),
+      inferenceUrl: customInference ? inference.root : null,
       accountStatus: accountResult.state,
       account: accountResult.state === "available" ? accountResult.account : null,
       lastSession: preferences.lastTool && preferences.lastModel
@@ -800,8 +787,13 @@ async function status(
   } else if (accountResult.state === "rejected") {
     io.stdout.write(`  ${colors.muted("◇")} API key rejected\n`);
     io.stdout.write(`    ${colors.muted("Run")} zro login --manual ${colors.muted("with a valid key")}\n`);
+  } else if (accountResult.state === "unreachable") {
+    io.stdout.write(`  ${colors.muted("◇")} Gateway unreachable ${colors.muted(`(${accountResult.detail})`)}\n`);
   } else {
     io.stdout.write(`  ${colors.good("◆")} ${colors.strong(source)} ${colors.muted(maskKey(credential!))}\n`);
+  }
+  if (customInference) {
+    io.stdout.write(`    ${colors.muted(inference.root)}\n`);
   }
 
   if (accountResult.state === "available") {
@@ -863,7 +855,32 @@ type AccountStatus = {
 type AccountStatusResult =
   | { state: "available"; account: AccountStatus }
   | { state: "rejected" }
-  | { state: "unavailable" };
+  | { state: "unavailable" }
+  | { state: "unreachable"; detail: string };
+
+async function probeInferenceGatewayStatus(
+  apiKey: string,
+  io: RunIo,
+  inferenceRoot: string,
+): Promise<AccountStatusResult> {
+  const fetcher = io.fetch ?? globalThis.fetch;
+  try {
+    const response = await fetcher(`${inferenceRoot}/v1/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    await response.body?.cancel().catch(() => {});
+    if (response.status === 401 || response.status === 403) {
+      return { state: "rejected" };
+    }
+    if (!response.ok) {
+      return { state: "unreachable", detail: `HTTP ${response.status}` };
+    }
+    return { state: "unavailable" };
+  } catch (error) {
+    return { state: "unreachable", detail: messageOf(error) };
+  }
+}
 
 async function fetchAccountStatus(
   apiKey: string,
@@ -1015,32 +1032,26 @@ async function models(
   colors: ReturnType<typeof theme>,
 ): Promise<number> {
   const output = request.output;
-  const noAuth = isNoAuth(request.noAuth, env);
-  let inferenceRoot: string | undefined;
-  if (noAuth) {
-    try {
-      inferenceRoot = resolveInference(env, request.inferenceUrl, true).root;
-    } catch (error) {
-      io.stderr.write(`${messageOf(error)}\n`);
-      return 1;
-    }
+  let inference: ResolvedInference;
+  try {
+    inference = resolveInference(env, request.inferenceUrl);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
+    return 1;
   }
 
   let apiKey: string | undefined;
-  if (!noAuth) {
-    try {
-      apiKey = (await resolveApiKey({ env, homeDir: io.homeDir })).apiKey;
-    } catch {
-      // A cached catalog remains useful before the user signs in.
-    }
+  try {
+    apiKey = (await resolveApiKey({ env, homeDir: io.homeDir })).apiKey;
+  } catch {
+    // A cached catalog remains useful before the user signs in.
   }
 
   let catalog: LoadedModelCatalog;
   try {
     catalog = await loadModelCatalog({
       apiKey,
-      noAuth,
-      inferenceRoot,
+      inferenceRoot: inference.root,
       env,
       homeDir: io.homeDir,
       fetch: io.fetch,
@@ -1050,21 +1061,22 @@ async function models(
       io.stderr.write(`Authentication failed: ${error.message} Run zro login --manual with a valid API key.\n`);
       return 1;
     }
-    if (noAuth) {
-      io.stderr.write(`Could not load the public model catalog: ${messageOf(error)}\n`);
-      return 1;
-    }
     if (output === "human" && isTty(io.stdin) && isTty(io.stdout)) {
       const connected = await connectInteractively(io, env, colors);
       if (typeof connected === "number") return connected;
       try {
         catalog = await loadModelCatalog({
           apiKey: connected.apiKey,
+          inferenceRoot: inference.root,
           env,
           homeDir: io.homeDir,
           fetch: io.fetch,
         });
       } catch (retryError) {
+        if (retryError instanceof CatalogAuthenticationError) {
+          io.stderr.write(`Authentication failed: ${retryError.message} Run zro login --manual with a valid API key.\n`);
+          return 1;
+        }
         io.stderr.write(`Could not load the Zro model catalog: ${messageOf(retryError)}\n`);
         return 1;
       }
@@ -1094,11 +1106,6 @@ async function feedback(
   env: NodeJS.ProcessEnv,
   colors: ReturnType<typeof theme>,
 ): Promise<number> {
-  if (isNoAuth(request.noAuth, env)) {
-    io.stderr.write("Feedback needs a Zro account and is unavailable in no-auth mode.\n");
-    return 1;
-  }
-
   let message = request.message;
   if (!message) {
     if (isTty(io.stdin) && isTty(io.stdout)) {
@@ -1113,6 +1120,15 @@ async function feedback(
   message = message?.trim();
   if (!message) {
     io.stderr.write('No feedback provided. Pass a message, for example: zro feedback "I love it".\n');
+    return 1;
+  }
+
+  let customInference = false;
+  try {
+    const inference = resolveInference(env, request.inferenceUrl);
+    customInference = isCustomInferenceRoot(inference.root, env);
+  } catch (error) {
+    io.stderr.write(`${messageOf(error)}\n`);
     return 1;
   }
 
@@ -1149,11 +1165,21 @@ async function feedback(
     });
     await response.body?.cancel().catch(() => {});
     if (!response.ok) {
+      if ((response.status === 401 || response.status === 403) && customInference) {
+        io.stderr.write(
+          `Could not send feedback (HTTP ${response.status}): ` +
+          `feedback is sent to ${endpointRoot} and requires a valid Zro API key.\n`,
+        );
+        return 1;
+      }
       io.stderr.write(`Could not send feedback (HTTP ${response.status}). Please try again later.\n`);
       return 1;
     }
   } catch (error) {
-    io.stderr.write(`Could not send feedback: ${messageOf(error)}\n`);
+    const detail = customInference
+      ? `${messageOf(error)} (feedback is sent to ${endpointRoot})`
+      : messageOf(error);
+    io.stderr.write(`Could not send feedback: ${detail}\n`);
     return 1;
   }
 
@@ -1172,7 +1198,7 @@ async function proxyCommand(
   let upstream: string;
   let rootPubkey: string;
   try {
-    upstream = resolveInference(env, request.inferenceUrl, false).root;
+    upstream = resolveInference(env, request.inferenceUrl).root;
     rootPubkey = resolveE2eeRootPubkey(request.e2eeRootPubkey, env);
   } catch (error) {
     io.stderr.write(`${messageOf(error)}\n`);
@@ -1306,7 +1332,7 @@ export function unknownModelMessage(model: string, source: CatalogSource): strin
 }
 
 export function redact(key: string, value: string, secret: string): string {
-  if (value === "" || value === NO_AUTH_PLACEHOLDER_KEY) return value;
+  if (value === "") return value;
   const nameTokens = key.split(/[^A-Za-z0-9]+/).map((token) => token.toUpperCase());
   if (nameTokens.some((token) => SECRET_NAME_TOKENS.has(token)) || value.includes(secret)) {
     return maskKey(value);

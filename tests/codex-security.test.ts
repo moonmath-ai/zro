@@ -118,7 +118,6 @@ function context(extraArgs: string[] = [], env: NodeJS.ProcessEnv = {}): LaunchC
     inferenceRoot: "https://zro.moonmath.ai",
     inferenceBaseUrl: "https://zro.moonmath.ai/v1",
     mcpUrl: "https://zro.moonmath.ai/mcp/zro",
-    noAuth: false,
     env,
     model: "glm-5.3",
     models: TEST_MODELS,

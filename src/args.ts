@@ -89,7 +89,6 @@ interface ParsedOptions {
   model?: string;
   apiKey?: string;
   inferenceUrl?: string;
-  noAuth?: boolean;
   e2ee?: boolean;
   e2eeRootPubkey?: string;
   dryRun: boolean;
@@ -150,10 +149,6 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
         value.slice("--inference-url=".length),
         "--inference-url",
       );
-      continue;
-    }
-    if (value === "--no-auth") {
-      result.noAuth = true;
       continue;
     }
     if (value === "--e2ee") {
@@ -252,10 +247,9 @@ function requiredValue(argv: string[], index: number, option: string): string {
   return value;
 }
 
-function endpointOptions(options: ParsedOptions): Pick<ParsedOptions, "inferenceUrl" | "noAuth"> {
+function endpointOptions(options: ParsedOptions): Pick<ParsedOptions, "inferenceUrl"> {
   return {
     ...(options.inferenceUrl ? { inferenceUrl: options.inferenceUrl } : {}),
-    ...(options.noAuth ? { noAuth: true } : {}),
   };
 }
 

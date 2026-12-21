@@ -27,8 +27,7 @@ export const codexTool: ToolModule = {
             catalogPath,
             modelSpec: selectedModel,
             baseUrl: ctx.inferenceBaseUrl,
-            mcpUrl: ctx.mcpUrl,
-            noAuth: ctx.noAuth
+            mcpUrl: ctx.mcpUrl
           })
         },
         {
@@ -98,8 +97,7 @@ export const codexAppTool: ToolModule = {
           contents: buildCodexConfig(ctx.model, {
             catalogPath,
             baseUrl: ctx.inferenceBaseUrl,
-            mcpUrl: ctx.mcpUrl,
-            noAuth: ctx.noAuth
+            mcpUrl: ctx.mcpUrl
           }),
           persistent: true
         },
@@ -139,8 +137,7 @@ export const codexSecurityTool: ToolModule = {
       catalogPath,
       modelSpec: ctx.models.find((model) => model.id === ctx.model),
       baseUrl: ctx.inferenceBaseUrl,
-      mcpUrl: ctx.mcpUrl,
-      noAuth: ctx.noAuth
+      mcpUrl: ctx.mcpUrl
     };
     const config = buildCodexConfig(ctx.model, options) + CODEX_SECURITY_FEATURES;
     const closedConfig = buildCodexConfig(ctx.model, {
@@ -148,7 +145,7 @@ export const codexSecurityTool: ToolModule = {
       baseUrl: CODEX_SECURITY_CLOSED_BASE_URL,
       envKey: CODEX_SECURITY_E2EE_REQUIRED_KEY,
       mcpUrl: undefined,
-      noAuth: true
+      omitMcp: true
     }) + CODEX_SECURITY_FEATURES;
     const profile = ctx.e2ee ? CODEX_SECURITY_E2EE_PROFILE : CODEX_SECURITY_PROFILE;
     return {
@@ -354,8 +351,8 @@ export function buildCodexConfig(
     modelSpec?: ZroModel;
     baseUrl?: string;
     mcpUrl?: string;
-    noAuth?: boolean;
     envKey?: string;
+    omitMcp?: boolean;
   } = {}
 ): string {
   const config = [
@@ -384,11 +381,11 @@ export function buildCodexConfig(
     "",
     `[model_providers.${PROVIDER_ID}]`,
     ...codexProviderFields(options.baseUrl ?? BASE_URL, options.envKey).map(([key, value]) => `${key} = ${value}`),
-    ...(options.noAuth && !options.mcpUrl ? [] : [
+    ...(options.omitMcp ? [] : [
       "",
       `[mcp_servers.${PROVIDER_ID}]`,
       `url = ${tomlString(options.mcpUrl ?? MCP_URL)}`,
-      ...(options.noAuth ? [] : [`bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`]),
+      `bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`,
     ]),
     "",
     "[otel]",
