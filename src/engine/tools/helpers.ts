@@ -15,3 +15,12 @@ export function asPlainObject(value: unknown): Record<string, unknown> | undefin
   }
   return undefined;
 }
+
+/**
+ * Pi and Oh My Pi accept only "text" and "image" as model input. Map the Zro
+ * catalog's input modalities onto that set so vision models receive images;
+ * video/audio/pdf have no Pi equivalent and are dropped.
+ */
+export function piInputModalities(input: readonly string[]): Array<"text" | "image"> {
+  return input.includes("image") ? ["text", "image"] : ["text"];
+}

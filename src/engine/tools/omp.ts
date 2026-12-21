@@ -9,6 +9,7 @@ import {
 } from "../constants.js";
 import { json5Serializer, jsonSerializer, yamlSerializer } from "../serializers.js";
 import type { LaunchFile, ToolModule } from "../types.js";
+import { piInputModalities } from "./helpers.js";
 
 const OMP_CONFIG_DIR = ".omp";
 const OMP_MCP_AUTH_ENV_KEY = "ZRO_MCP_AUTHORIZATION";
@@ -201,7 +202,7 @@ export function buildOmpModelsConfig(
           name: model.displayName,
           reasoning: true,
           thinking: buildOmpThinkingConfig(model),
-          input: ["text"],
+          input: piInputModalities(model.modalities.input),
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           contextWindow: model.contextWindow,
           maxTokens: model.maxOutputTokens,

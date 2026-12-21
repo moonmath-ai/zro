@@ -3,7 +3,7 @@ import { BASE_URL, PROVIDER_ID, PROVIDER_NAME, ZRO_ENV_KEY, type ZroModel } from
 import { readConfig } from "../files.js";
 import { jsonSerializer } from "../serializers.js";
 import type { ToolModule } from "../types.js";
-import { asPlainObject, objectAt } from "./helpers.js";
+import { asPlainObject, objectAt, piInputModalities } from "./helpers.js";
 
 const PI_AGENT_DIR_ENV_KEY = "PI_CODING_AGENT_DIR";
 const PI_MCP_EXTENSION = "npm:pi-mcp-extension@1.5.0";
@@ -62,7 +62,7 @@ export const piTool: ToolModule = {
   }
 };
 
-function buildPiModelsConfig(
+export function buildPiModelsConfig(
   existing: Record<string, unknown>,
   modelSpecs: readonly ZroModel[],
   baseUrl = BASE_URL,
@@ -102,7 +102,7 @@ function upsertPiModel(models: unknown[], model: ZroModel): void {
     name: model.displayName,
     reasoning: true,
     thinkingLevelMap: buildPiThinkingLevelMap(model),
-    input: ["text"],
+    input: piInputModalities(model.modalities.input),
     contextWindow: model.contextWindow,
     maxTokens: model.maxOutputTokens
   };
