@@ -102,6 +102,17 @@ directly on dedicated Zro gateways, and you can pass a gateway-specific key via
 - `zro status --inference-url` checks authentication and reachability against that gateway.
 - `zro login` and `zro feedback` continue to use `https://zro.moonmath.ai`.
 
+### Web tools
+
+Every launch adds Zro's MCP server, which gives the agent web search and fetch tools billed per
+call. Add `--no-web-search` (or set `ZRO_WEB_SEARCH=0`) to launch without it; this turns off
+fetch as well, and a Zro MCP entry already in the agent's config is left out of the session.
+
+```bash
+zro claude --no-web-search
+ZRO_WEB_SEARCH=0 zro codex
+```
+
 ### End-to-end encrypted prompts
 
 Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions

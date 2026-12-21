@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`--no-web-search` / `ZRO_WEB_SEARCH=0`.** Launch any agent without Zro's MCP server, so it
+  gets neither the web search nor the fetch tools.
+
 ## [0.5.0] - 2026-12-15
 
 ### Changed

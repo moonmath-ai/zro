@@ -66,7 +66,7 @@ export const claudeTool: ToolModule = {
         {
           path: mcpConfigPath,
           contents: jsonSerializer.stringify({
-            mcpServers: {
+            mcpServers: ctx.mcpUrl === null ? {} : {
               zro: {
                 type: "http",
                 url: ctx.mcpUrl,

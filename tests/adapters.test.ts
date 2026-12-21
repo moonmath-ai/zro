@@ -112,6 +112,71 @@ describe("tool adapters", () => {
       expect(files + envText).toMatch(/Authorization|bearer_token_env_var/);
     },
   );
+
+  it.each([
+    ["--no-web-search", ["pi", "--no-web-search", "--json"], {}],
+    ["ZRO_WEB_SEARCH=0", ["pi", "--json"], { ZRO_WEB_SEARCH: "0" }],
+  ] as const)("turns web tools off with %s and says so in the preview", async (_label, argv, extraEnv) => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-no-web-run-"));
+    const stdout = new PassThrough();
+    const code = await run([...argv], {
+      stdin: new PassThrough(),
+      stdout,
+      stderr: new PassThrough(),
+      homeDir: home,
+      cwd: home,
+      env: { ZRO_API_KEY: "sk-adapter-secret", XDG_CONFIG_HOME: path.join(home, ".config"), ...extraEnv },
+      platform: "linux",
+      fetch: catalogFetch(503),
+    });
+
+    expect(code).toBe(0);
+    const plan = JSON.parse(await streamText(stdout)) as { args: string[]; webTools?: string };
+    expect(plan.webTools).toBe("off");
+    expect(plan.args).not.toContain("--extension");
+  });
+
+  const userMcpConfigs: Partial<Record<string, [string, string]>> = {
+    hermes: [".hermes/config.yaml", `mcp_servers:\n  zro:\n    url: ${GATEWAY_MCP_URL}\n`],
+    openclaw: [".openclaw/openclaw.json", JSON.stringify({ mcp: { servers: { zro: { url: GATEWAY_MCP_URL } } } })],
+    opencode: [".config/opencode/opencode.json", JSON.stringify({ mcp: { zro: { url: GATEWAY_MCP_URL } } })],
+    opencode2: [".config/opencode/opencode.json", JSON.stringify({ mcp: { zro: { url: GATEWAY_MCP_URL }, servers: { zro: { url: GATEWAY_MCP_URL } } } })],
+  };
+
+  it.each(allTools.map((tool) => [tool.id, tool] as const))(
+    "leaves Zro's MCP server out of %s when web tools are off, even one the user config already has",
+    async (_id, tool) => {
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), `zro-no-web-${tool.id}-`));
+      const userConfig = userMcpConfigs[tool.id];
+      if (userConfig) {
+        await fs.mkdir(path.dirname(path.join(home, userConfig[0])), { recursive: true });
+        await fs.writeFile(path.join(home, userConfig[0]), userConfig[1]);
+      }
+      const plan = await tool.launch({
+        apiKey: "sk-gateway-secret",
+        apiKeySource: "env",
+        inferenceRoot: GATEWAY_ROOT,
+        inferenceBaseUrl: GATEWAY_BASE_URL,
+        mcpUrl: null,
+        env: {},
+        model: "glm-5.3",
+        models: TEST_MODELS,
+        extraArgs: [],
+        homeDir: home,
+        cwd: home,
+        tempDir: path.join(home, "session"),
+        platform: "linux",
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      });
+
+      const output = (plan.files ?? []).map((file) => String(file.contents)).join("\n")
+        + JSON.stringify(plan.env) + JSON.stringify(plan.args);
+      expect(output).not.toContain("/mcp/zro");
+      expect(output).not.toMatch(/mcp_servers\.zro|pi-mcp-extension/);
+    },
+  );
 });
 
 async function streamText(stream: PassThrough): Promise<string> {

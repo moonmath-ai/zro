@@ -226,7 +226,7 @@ export function buildCodexConfig(
     catalogPath?: string;
     modelSpec?: ZroModel;
     baseUrl?: string;
-    mcpUrl?: string;
+    mcpUrl?: string | null;
   } = {}
 ): string {
   const config = [
@@ -260,10 +260,12 @@ export function buildCodexConfig(
     `env_key = ${tomlString(ZRO_ENV_KEY)}`,
     `supports_websockets = false`,
     "",
-    `[mcp_servers.${PROVIDER_ID}]`,
-    `url = ${tomlString(options.mcpUrl ?? MCP_URL)}`,
-    `bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`,
-    "",
+    ...(options.mcpUrl === null ? [] : [
+      `[mcp_servers.${PROVIDER_ID}]`,
+      `url = ${tomlString(options.mcpUrl ?? MCP_URL)}`,
+      `bearer_token_env_var = ${tomlString(ZRO_ENV_KEY)}`,
+      "",
+    ]),
     "[otel]",
     `exporter = "none"`,
     `metrics_exporter = "none"`,
