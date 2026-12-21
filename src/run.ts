@@ -1299,6 +1299,10 @@ function printPreview(
 }
 
 async function writeLaunchFiles(plan: LaunchPlan): Promise<void> {
+  for (const dir of plan.privateDirs ?? []) {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.chmod(dir, 0o700);
+  }
   for (const file of plan.files ?? []) {
     await fs.mkdir(path.dirname(file.path), { recursive: true });
     await fs.writeFile(file.path, file.contents, { mode: 0o600 });

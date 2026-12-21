@@ -201,10 +201,11 @@ zro cs scans list                     # saved scans and reports
 - `dedupe` needs OpenAI embeddings, which Zro does not serve, and `install-hook` writes a hook that
   runs codex-security without zro, so zro refuses both. For a pre-commit scan, put
   `zro cs -- scan . --working-tree --fail-on-severity high` in `.git/hooks/pre-commit`.
-- `--max-cost` needs a priced model, so it is rejected for Zro models. Use `--max-time`.
+- `--max-cost` needs a priced model, so it is rejected for Zro models. Use `--max-time`
+  (advisory for Standard scans, enforced for `--mode deep`).
 - Scans started with `--e2ee` save the `zro-e2ee` profile. Outside `--e2ee` that profile points
-  at a closed local port, so `scans rerun` of such a scan fails instead of sending code
-  unencrypted; rerun it with `zro cs --e2ee`.
+  at a closed local port, so `scans rerun` and `scans resume` of such a scan fail instead of
+  sending code unencrypted; run them with `zro cs --e2ee`.
 
 ---
 

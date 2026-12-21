@@ -75,6 +75,7 @@ describe("codex-security launch", () => {
       OPENAI_API_KEY: "",
       CODEX_API_KEY: ""
     });
+    expect(plan.privateDirs).toEqual([path.join(HOME, ".config", "zro", "codex-security")]);
     const xdg = await codexSecurityTool.launch(context([], { XDG_CONFIG_HOME: "/xdg" }));
     expect(xdg.env?.CODEX_SECURITY_STATE_DIR).toBe(path.join("/xdg", "zro", "codex-security"));
   });

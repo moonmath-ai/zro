@@ -147,6 +147,7 @@ export const codexSecurityTool: ToolModule = {
       mcpUrl: undefined,
       omitMcp: true
     }) + CODEX_SECURITY_FEATURES;
+    const stateDir = codexSecurityStateDir(ctx.homeDir, ctx.env);
     const profile = ctx.e2ee ? CODEX_SECURITY_E2EE_PROFILE : CODEX_SECURITY_PROFILE;
     return {
       tool: "codex-security",
@@ -157,13 +158,14 @@ export const codexSecurityTool: ToolModule = {
       env: {
         CODEX_HOME: codexHome,
         // Saved scans, history and replay profiles must outlive the session dir.
-        CODEX_SECURITY_STATE_DIR: codexSecurityStateDir(ctx.homeDir, ctx.env),
+        CODEX_SECURITY_STATE_DIR: stateDir,
         CODEX_SECURITY_NO_UPDATE_NOTICE: "1",
         [ZRO_ENV_KEY]: ctx.apiKey,
-        // Commands that ignore the profile otherwise fall back to OpenAI with these keys.
+        // Set empty (spawn merges over the parent env, so they cannot be unset); codex-security reads "" as unset.
         OPENAI_API_KEY: "",
         CODEX_API_KEY: ""
       },
+      privateDirs: [stateDir],
       files: [
         // Scans ignore config.toml and read only the selected profile file;
         // helpers such as dedupe and classify-severity read only config.toml.
