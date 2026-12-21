@@ -158,6 +158,11 @@ jobs:
           .venv/bin/python -m pip install pexpect==4.9.0
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Codex's bubblewrap sandbox needs.
+      - name: Allow Codex Security sandbox
+        if: matrix.harness.id == 'codex-security' && runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Check compatibility
         env:
           ZRO_API_KEY: ${{ secrets.ZRO_API_KEY }}

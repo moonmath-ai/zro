@@ -14,7 +14,7 @@ if (!apiKey || apiKey === "ci-fake-key") {
 }
 const zroBin = process.env.ZRO_BIN || "zro";
 const reportPath = process.env.ZRO_REPORT || path.resolve("artifacts/zro-models-report.json");
-const supportedHarnesses = ["claude", "codex", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
+const supportedHarnesses = ["claude", "codex", "codex-security", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
 const requestedHarness = process.argv[2] || "all";
 if (requestedHarness !== "all" && !supportedHarnesses.includes(requestedHarness)) {
   throw new Error(`Unknown harness ${requestedHarness}. Expected one of: ${supportedHarnesses.join(", ")}`);
@@ -64,6 +64,7 @@ try {
   const clientCommands = {
     claude: ["claude", "--version"],
     codex: ["codex", "--version"],
+    "codex-security": ["codex-security", "--version"],
     grok: ["grok", "--version"],
     kilo: ["kilo", "--version"],
     omp: ["omp", "--version"],
@@ -292,6 +293,18 @@ try {
       );
     }
     passed("Prime Agent lists all Zro models with their context limits");
+  }
+
+  if (harnesses.includes("codex-security")) {
+    const preflight = JSON.parse(run(
+      zroBin,
+      ["launch", "codex-security", "--model", selectedId, "--", "scan", ".", "--dry-run", "--json"],
+      "Codex Security scan preflight"
+    ));
+    assert.equal(preflight.modelProvider, PROVIDER_ID);
+    assert.equal(preflight.model, selectedId);
+    assert.equal(preflight.authentication?.source, "ZRO_API_KEY");
+    passed("Codex Security scans use the Zro provider and key");
   }
 
   if (harnesses.includes("claude")) {

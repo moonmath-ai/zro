@@ -23,7 +23,7 @@ if (!apiKey || apiKey === "ci-fake-key") {
 const zroBin = process.env.ZRO_BIN || "zro";
 const reportPath = process.env.ZRO_REPORT || path.resolve("artifacts/zro-live-report.json");
 const runId = (process.env.ZRO_CI_RUN_ID || `${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, "-");
-const supportedHarnesses = ["claude", "codex", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
+const supportedHarnesses = ["claude", "codex", "codex-security", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
 const requestedHarness = process.argv[2] || "all";
 if (requestedHarness !== "all" && !supportedHarnesses.includes(requestedHarness)) {
   throw new Error(`Unknown harness ${requestedHarness}. Expected one of: ${supportedHarnesses.join(", ")}`);
@@ -115,6 +115,7 @@ try {
   for (const harness of harnesses) {
     if (harness === "claude") await checkClaude();
     else if (harness === "codex") await checkCodex();
+    else if (harness === "codex-security") await checkCodexSecurity();
     else if (harness === "grok") await checkGrok();
     else if (harness === "kilo") await checkKilo();
     else if (harness === "omp") await checkOmp();
@@ -152,6 +153,7 @@ async function collectVersions() {
   const clientCommands = {
     claude: ["claude", "--version"],
     codex: ["codex", "--version"],
+    "codex-security": ["codex-security", "--version"],
     grok: ["grok", "--version"],
     kilo: ["kilo", "--version"],
     omp: ["omp", "--version"],
@@ -257,6 +259,38 @@ async function checkCodex() {
     acceptedEffort: liveLevels.highCodexEffort,
     reportedReasoningTokens: max.usage.reasoning_output_tokens
   });
+}
+
+// A real scan takes minutes, so seed findings with --mock (no model calls) and classify one:
+// a few short model turns. Success proves Zro inference, since OpenAI keys are blanked.
+// check-clients covers the scan profile wiring.
+async function checkCodexSecurity() {
+  const repo = path.join(home, "codex-security-fixture");
+  await fs.mkdir(repo, { recursive: true });
+  await fs.writeFile(path.join(repo, "README.md"), "fixture\n");
+  await run("git", ["-C", repo, "init", "-q"], "fixture git init", 30_000);
+  await run("git", ["-C", repo, "add", "."], "fixture git add", 30_000);
+  await run("git", [
+    "-C", repo, "-c", "user.name=zro-ci", "-c", "user.email=ci@zro.invalid", "commit", "-qm", "fixture"
+  ], "fixture git commit", 30_000);
+
+  const mock = JSON.parse((await runZro([
+    "launch", "codex-security", "--model", liveModel, "--", "scan", repo, "--mock", "--headless", "--json"
+  ], "Codex Security mock scan")).stdout);
+  const scanId = mock.manifest?.scan?.id;
+  const findingId = mock.findings?.findings?.[0]?.findingId;
+  assert.ok(scanId && findingId, "Codex Security mock scan produced no findings");
+
+  const assessment = await retryProbe("Codex Security classify-severity", 3, async () => {
+    const result = JSON.parse((await runZro([
+      "launch", "codex-security", "--model", liveModel, "--",
+      "classify-severity", "--scan", scanId, "--finding-id", findingId, "--json"
+    ], "Codex Security classify-severity", REASONING_TIMEOUT_MS)).stdout);
+    const entry = result.assessments?.find((candidate) => candidate.findingId === findingId);
+    assert.equal(entry?.decision, "assessed");
+    return { level: entry.level, classificationRuns: result.classificationRuns };
+  });
+  passed("codex-security.classify", { model: liveModel, ...assessment });
 }
 
 async function checkGrok() {

@@ -42,6 +42,7 @@ export interface LaunchPlan {
   args: string[];
   env?: Record<string, string>;
   files?: LaunchFile[];
+  privateDirs?: string[];
   message?: string;
 }
 

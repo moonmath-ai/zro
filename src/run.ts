@@ -21,6 +21,7 @@ import { CLAUDE_MODEL_ALIAS_SLOTS, claudeConfigDir, claudeTool } from "./engine/
 import {
   codexAppCredentialFilePath,
   codexAppTool,
+  codexSecurityTool,
   codexTool,
 } from "./engine/tools/codex.js";
 import { grokTool } from "./engine/tools/grok.js";
@@ -68,6 +69,7 @@ const tools: Record<ToolId, ToolModule> = {
   claude: claudeTool,
   codex: codexTool,
   "codex-app": codexAppTool,
+  "codex-security": codexSecurityTool,
   grok: grokTool,
   hermes: hermesTool,
   kilo: kiloTool,
@@ -1297,6 +1299,10 @@ function printPreview(
 }
 
 async function writeLaunchFiles(plan: LaunchPlan): Promise<void> {
+  for (const dir of plan.privateDirs ?? []) {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.chmod(dir, 0o700);
+  }
   for (const file of plan.files ?? []) {
     await fs.mkdir(path.dirname(file.path), { recursive: true });
     await fs.writeFile(file.path, file.contents, { mode: 0o600 });

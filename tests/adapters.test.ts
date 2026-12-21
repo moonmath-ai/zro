@@ -40,6 +40,7 @@ const allTools: readonly ToolModule[] = [
 const adapters = [
   ["codex", "codex"],
   ["codex-app", "codex"],
+  ["codex-security", "codex-security"],
   ["hermes", "hermes"],
   ["openclaw", "openclaw"],
   ["opencode", "opencode"],
