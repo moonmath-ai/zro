@@ -56,6 +56,7 @@ ${colors.strong("Inference endpoint")}
   zro models --no-auth --inference-url https://gateway.example
                              Use a no-auth gateway with public model metadata
   zro claude --e2ee          Encrypt prompts & completions end-to-end via local proxy
+  zro claude --local-judge   Judge tool calls locally when a model and GPU backend are available
   zro proxy --port 8787      Run standalone localhost E2EE proxy for any OpenAI/Anthropic client
   ZRO_INFERENCE_URL          Default inference root (flag wins)
   ZRO_NO_AUTH=1              Shorthand for --no-auth

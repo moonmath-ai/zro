@@ -41,6 +41,13 @@ import {
   supportedE2eeModels,
 } from "./e2ee.js";
 import { startE2eeProxy, type RunningE2eeProxy } from "./e2ee-proxy.js";
+import {
+  loadClassifierManifest,
+  resolveClassifierDir,
+  startLocalClassifier,
+  type LocalClassifier,
+} from "./classifier.js";
+import { startJudgeProxy, type RunningJudgeProxy } from "./judge-proxy.js";
 import { isNoAuth, resolveControlPlaneRoot, resolveInference, resolveMcpUrl } from "./endpoints.js";
 import { describeTool } from "./catalog.js";
 import { commandExists, ensureHarnessInstalled, install } from "./install.js";
@@ -159,6 +166,14 @@ async function launch(
   colors: ReturnType<typeof theme>
 ): Promise<number> {
   const noAuth = isNoAuth(request.noAuth, env);
+  if (request.localJudge && request.tool !== "claude") {
+    io.stderr.write("--local-judge is only supported for claude.\n");
+    return 1;
+  }
+  if (request.localJudge && (request.e2ee === true || env.ZRO_E2EE === "1")) {
+    io.stderr.write("--local-judge cannot be combined with --e2ee.\n");
+    return 1;
+  }
   let inference: ReturnType<typeof resolveInference>;
   let mcpUrl: string;
   try {
@@ -339,6 +354,8 @@ async function launch(
   }
 
   let e2eeProxy: RunningE2eeProxy | undefined;
+  let localJudgeProxy: RunningJudgeProxy | undefined;
+  let classifier: LocalClassifier | undefined;
   try {
     if (e2eeEnabled && e2eeRootPubkey) {
       try {
@@ -353,9 +370,39 @@ async function launch(
       }
     }
 
-    const activeInference = e2eeProxy
-      ? { root: e2eeProxy.root, baseUrl: e2eeProxy.baseUrl }
-      : inference;
+    if (request.localJudge) {
+      try {
+        const directory = resolveClassifierDir(io.homeDir, env);
+        const manifest = await loadClassifierManifest(directory);
+        classifier = await startLocalClassifier({
+          directory,
+          manifest,
+          env,
+          platform: io.platform ?? process.platform,
+          spawnPiped: io.spawnPiped,
+          debug: env.ZRO_CLASSIFIER_DEBUG === "1"
+            ? (line) => io.stderr.write(`${line}\n`)
+            : undefined,
+        });
+        await classifier.waitReady();
+        localJudgeProxy = await startJudgeProxy({
+          upstream: inference.root,
+          classifier,
+          fetch: io.fetch,
+        });
+      } catch (error) {
+        await classifier?.close().catch(() => undefined);
+        classifier = undefined;
+        localJudgeProxy = undefined;
+        io.stderr.write(`Local judge unavailable: ${messageOf(error)}. Tool calls go to DeepSeek.\n`);
+      }
+    }
+
+    const activeInference = localJudgeProxy
+      ? { root: localJudgeProxy.root, baseUrl: localJudgeProxy.baseUrl }
+      : e2eeProxy
+        ? { root: e2eeProxy.root, baseUrl: e2eeProxy.baseUrl }
+        : inference;
 
     let plan: LaunchPlan;
     try {
@@ -367,6 +414,7 @@ async function launch(
         mcpUrl,
         noAuth,
         ...(e2eeEnabled ? { e2ee: true } : {}),
+        ...(localJudgeProxy ? { localJudge: true } : {}),
         env,
         model,
         models: launchModels,
@@ -397,9 +445,12 @@ async function launch(
     }
     if (request.output === "human" && isTty(io.stdout)) {
       const e2eeBadge = e2eeProxy ? `  ${colors.good(`E2EE (${e2eeProxy.kid})`)}` : "";
+      const judgeBadge = localJudgeProxy && classifier
+        ? `  ${colors.good(`Local judge (${classifier.backend})`)}`
+        : "";
       io.stdout.write(
         `${colors.accent("◆")} ${colors.strong(describeTool(request.tool).name)}  ` +
-        `${colors.muted(`${modelName(model, catalog.models)} · ${model}`)}${e2eeBadge}\n` +
+        `${colors.muted(`${modelName(model, catalog.models)} · ${model}`)}${e2eeBadge}${judgeBadge}\n` +
         `${colors.muted(`  ${compactPath(io.cwd, io.homeDir)}`)}\n\n`
       );
     }
@@ -412,6 +463,8 @@ async function launch(
       return 1;
     }
   } finally {
+    await localJudgeProxy?.close().catch(() => {});
+    await classifier?.close().catch(() => {});
     await e2eeProxy?.close().catch(() => {});
     await removeSessionDir(tempDir, io);
   }
@@ -1433,6 +1486,7 @@ function defaultIo(): RunIo {
     cwd: process.cwd(),
     env: process.env,
     spawn: nodeSpawn as SpawnProcess,
+    spawnPiped: nodeSpawn as unknown as RunIo["spawnPiped"],
     platform: process.platform,
     version: PACKAGE_VERSION
   };

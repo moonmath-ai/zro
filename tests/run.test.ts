@@ -17,6 +17,7 @@ import {
 } from "../src/e2ee.js";
 import { TEST_CATALOG_RESPONSE, TIER_MODELS } from "./fixtures.js";
 import type { SpawnOptions, SpawnProcess } from "../src/engine/types.js";
+import type { RunIo } from "../src/types.js";
 import { run } from "../src/run.js";
 
 async function lineupCatalogFetch(input: string | URL | Request): Promise<Response> {
@@ -870,6 +871,136 @@ describe("zro experience", () => {
 
     expect(code).toBe(1);
     expect(await streamText(stderr)).toContain("Could not send feedback (HTTP 500)");
+  });
+});
+
+describe("local judge launch integration", () => {
+  class FakePipedChild extends EventEmitter {
+    stdin = new PassThrough();
+    stdout = new PassThrough();
+    stderr = new PassThrough();
+    killed = false;
+
+    kill(): boolean {
+      this.killed = true;
+      this.emit("exit", null, "SIGTERM");
+      return true;
+    }
+  }
+
+  async function classifierDir(overrides: Record<string, unknown> = {}): Promise<string> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-"));
+    await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify({
+      id: "test",
+      maxTokens: 8192,
+      threshold: 0.5,
+      trim: { initialBudget: 24000, budgetStep: 512 },
+      ...overrides,
+    }));
+    return dir;
+  }
+
+  function readyPiped(): { children: FakePipedChild[]; spawnPiped: RunIo["spawnPiped"] } {
+    const children: FakePipedChild[] = [];
+    const spawnPiped: RunIo["spawnPiped"] = (() => {
+      const child = new FakePipedChild();
+      children.push(child);
+      setImmediate(() => child.stdout.write(`${JSON.stringify({ type: "ready", backend: "coreml" })}\n`));
+      return child as unknown as ChildProcess;
+    }) as RunIo["spawnPiped"];
+    return { children, spawnPiped };
+  }
+
+  it("rejects local judging for other tools and with --e2ee", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-invalid-"));
+    const stderrCodex = new PassThrough();
+    expect(await run(["codex", "--local-judge"], {
+      ...io(home, new PassThrough()),
+      stderr: stderrCodex,
+    })).toBe(1);
+    expect(await streamText(stderrCodex)).toContain("--local-judge is only supported for claude");
+
+    const stderrE2ee = new PassThrough();
+    expect(await run(["claude", "--local-judge", "--e2ee"], {
+      ...io(home, new PassThrough()),
+      stderr: stderrE2ee,
+    })).toBe(1);
+    expect(await streamText(stderrE2ee)).toContain("--local-judge cannot be combined with --e2ee");
+  });
+
+  it("falls back to the normal gateway path when no classifier manifest is installed", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-missing-"));
+    const stderr = new PassThrough();
+    let baseUrl = "";
+    let settingsPath = "";
+    const code = await run(["claude", "--local-judge"], {
+      ...io(home, new PassThrough()),
+      stderr,
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn((_command, args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+        settingsPath = String(args[args.indexOf("--settings") + 1]);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toBe(ENDPOINT_ROOT);
+    expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "settings.json"));
+    const errorText = await streamText(stderr);
+    expect(errorText).toContain("Local judge unavailable");
+    expect(errorText).toContain("Tool calls go to DeepSeek");
+  });
+
+  it("starts a localhost judge proxy, uses the local-judge config dir, and closes the helper", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-launch-"));
+    const dir = await classifierDir();
+    const { children, spawnPiped } = readyPiped();
+    let baseUrl = "";
+    let settingsPath = "";
+    const code = await run(["claude", "--local-judge"], {
+      ...io(home, new PassThrough()),
+      spawnPiped,
+      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_DIR: dir, ZRO_CLASSIFIER_PYTHON: "fake" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn((_command, args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+        settingsPath = String(args[args.indexOf("--settings") + 1]);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "local-judge", "settings.json"));
+    const settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as { env: { ANTHROPIC_BASE_URL: string } };
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe(baseUrl);
+    expect(children).toHaveLength(1);
+    expect(children[0]!.killed).toBe(true);
+    await expect(fetch(`${baseUrl}/v1/models`)).rejects.toThrow();
+  });
+
+  it("falls back to DeepSeek when the helper cannot load a backend", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-nogpu-"));
+    const dir = await classifierDir();
+    const child = new FakePipedChild();
+    const spawnPiped = (() => {
+      setImmediate(() => child.stdout.write(`${JSON.stringify({ type: "error", error: "no_gpu" })}\n`));
+      return child as unknown as ChildProcess;
+    }) as RunIo["spawnPiped"];
+    const stderr = new PassThrough();
+    let baseUrl = "";
+    const code = await run(["claude", "--local-judge"], {
+      ...io(home, new PassThrough()),
+      stderr,
+      spawnPiped,
+      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_DIR: dir, ZRO_CLASSIFIER_PYTHON: "fake" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toBe(ENDPOINT_ROOT);
+    expect(await streamText(stderr)).toContain("no_gpu");
+    expect(child.killed).toBe(true);
   });
 });
 

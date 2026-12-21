@@ -92,6 +92,7 @@ interface ParsedOptions {
   noAuth?: boolean;
   e2ee?: boolean;
   e2eeRootPubkey?: string;
+  localJudge?: boolean;
   dryRun: boolean;
   install?: boolean;
   output: OutputMode;
@@ -158,6 +159,10 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
     }
     if (value === "--e2ee") {
       result.e2ee = true;
+      continue;
+    }
+    if (value === "--local-judge") {
+      result.localJudge = true;
       continue;
     }
     if (value === "--e2ee-root-pubkey") {

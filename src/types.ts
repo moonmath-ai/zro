@@ -1,5 +1,12 @@
+import type { ChildProcess } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import type { SpawnProcess, ToolId } from "./engine/types.js";
+
+export type PipedSpawn = (
+  command: string,
+  args: string[],
+  options: { env?: NodeJS.ProcessEnv; cwd?: string },
+) => ChildProcess;
 
 export type { SpawnOptions, SpawnProcess } from "./engine/types.js";
 
@@ -59,6 +66,7 @@ export type CliRequest =
       noAuth?: boolean;
       e2ee?: boolean;
       e2eeRootPubkey?: string;
+      localJudge?: boolean;
     };
 
 export interface Preferences {
@@ -75,6 +83,7 @@ export interface RunIo {
   cwd: string;
   env?: NodeJS.ProcessEnv;
   spawn?: SpawnProcess;
+  spawnPiped?: PipedSpawn;
   platform?: NodeJS.Platform;
   version?: string;
   execPath?: string;

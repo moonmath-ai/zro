@@ -151,6 +151,15 @@ describe("the direct command language", () => {
     });
   });
 
+  it("parses the local judge opt-in flag", () => {
+    expect(parseArgs(["claude", "--local-judge"])).toMatchObject({
+      command: "launch",
+      tool: "claude",
+      localJudge: true,
+    });
+    expect(parseArgs(["claude"])).not.toHaveProperty("localJudge");
+  });
+
   it("returns a useful error for an unknown tool", () => {
     expect(() => parseArgs(["cursor"])).toThrow('Unknown command "cursor"');
   });

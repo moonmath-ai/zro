@@ -1,0 +1,197 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
+import {
+  ClassifierError,
+  loadClassifierManifest,
+  resolveClassifierDir,
+  startLocalClassifier,
+} from "../src/classifier.js";
+import type { PipedSpawn } from "../src/types.js";
+
+const VALID_MANIFEST = {
+  id: "mimic-test",
+  maxTokens: 8192,
+  threshold: 0.5,
+  trim: { initialBudget: 24000, budgetStep: 512 },
+};
+
+class FakeChild extends EventEmitter {
+  stdin = new PassThrough();
+  stdout = new PassThrough();
+  stderr = new PassThrough();
+  killed = false;
+
+  kill(): boolean {
+    this.killed = true;
+    this.emit("exit", null, "SIGTERM");
+    return true;
+  }
+}
+
+async function manifestDir(overrides: Record<string, unknown> = {}): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-classifier-test-"));
+  await fs.writeFile(
+    path.join(dir, "manifest.json"),
+    JSON.stringify({ ...VALID_MANIFEST, ...overrides }),
+  );
+  return dir;
+}
+
+function spawning(handler: (child: FakeChild, args: string[]) => void): {
+  spawn: PipedSpawn;
+  children: FakeChild[];
+  calls: Array<{ command: string; args: string[] }>;
+} {
+  const children: FakeChild[] = [];
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const spawn: PipedSpawn = ((command: string, args: string[]) => {
+    const child = new FakeChild();
+    children.push(child);
+    calls.push({ command, args });
+    setImmediate(() => handler(child, args));
+    return child as unknown as ChildProcess;
+  }) as PipedSpawn;
+  return { spawn, children, calls };
+}
+
+describe("local classifier manifest", () => {
+  it("loads a valid manifest and rejects missing or invalid fields", async () => {
+    const dir = await manifestDir();
+    expect(await loadClassifierManifest(dir)).toEqual(VALID_MANIFEST);
+
+    await expect(loadClassifierManifest(path.join(dir, "missing"))).rejects.toBeInstanceOf(ClassifierError);
+    for (const bad of [
+      { maxTokens: 0 },
+      { threshold: 2 },
+      { trim: { initialBudget: 24000, budgetStep: 0 } },
+      { trim: undefined },
+    ]) {
+      const badDir = await manifestDir(bad);
+      await expect(loadClassifierManifest(badDir)).rejects.toMatchObject({ code: "invalid_manifest" });
+    }
+  });
+
+  it("resolves the default cache directory and the override", () => {
+    expect(resolveClassifierDir("/home/u", {})).toBe(path.join("/home/u", ".cache", "zro", "classifier"));
+    expect(resolveClassifierDir("/home/u", { XDG_CACHE_HOME: "/cache" }))
+      .toBe(path.join("/cache", "zro", "classifier"));
+    expect(resolveClassifierDir("/home/u", { ZRO_CLASSIFIER_DIR: "/models/judge" })).toBe("/models/judge");
+  });
+});
+
+describe("local classifier process", () => {
+  it("exchanges count and classify requests over NDJSON and reports errors", async () => {
+    let wroteCount = false;
+    let wroteClassify = false;
+    let counter = 0;
+    const { spawn, children, calls } = spawning((child) => {
+      child.stdout.write(`${JSON.stringify({ type: "ready", backend: "coreml" })}\n`);
+      let buffer = "";
+      child.stdin.on("data", (chunk: Buffer) => {
+        buffer += chunk.toString("utf8");
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          const request = JSON.parse(buffer.slice(0, newline)) as Record<string, unknown>;
+          buffer = buffer.slice(newline + 1);
+          if (request.op === "count") {
+            wroteCount = true;
+            counter += 1;
+            child.stdout.write(`${JSON.stringify({ id: request.id, ok: true, tokens: 10 + counter })}\n`);
+          } else if (request.op === "classify") {
+            wroteClassify = true;
+            const text = String(request.text);
+            if (text.includes("too-long")) {
+              child.stdout.write(`${JSON.stringify({ id: request.id, ok: false, error: "input_too_long" })}\n`);
+            } else {
+              child.stdout.write(`${JSON.stringify({ id: request.id, ok: true, prob: 0.75 })}\n`);
+            }
+          }
+          newline = buffer.indexOf("\n");
+        }
+      });
+    });
+    const dir = await manifestDir();
+    const manifest = await loadClassifierManifest(dir);
+    const classifier = await startLocalClassifier({
+      directory: dir,
+      manifest,
+      env: { ZRO_CLASSIFIER_PYTHON: "fake-python" },
+      platform: "linux",
+      spawnPiped: spawn,
+      requestTimeoutMs: 500,
+    });
+    await classifier.waitReady(500);
+    expect(classifier.isReady()).toBe(true);
+    expect(classifier.backend).toBe("coreml");
+    expect(calls[0]!.command).toBe("fake-python");
+    expect(await classifier.count("hello")).toBe(11);
+    expect(await classifier.classify("text")).toBe(0.75);
+    await expect(classifier.classify("too-long")).rejects.toMatchObject({ code: "input_too_long" });
+    expect(wroteCount).toBe(true);
+    expect(wroteClassify).toBe(true);
+    const script = await fs.readFile(calls[0]!.args[0]!, "utf8");
+    expect(script).toContain("def main()");
+    await classifier.close();
+    expect(children[0]!.killed).toBe(true);
+    expect(classifier.isReady()).toBe(false);
+    await expect(fs.access(calls[0]!.args[0]!)).rejects.toThrow();
+  });
+
+  it("fails waiting for ready when the helper reports no backend", async () => {
+    const { spawn, children } = spawning((child) => {
+      child.stdout.write(`${JSON.stringify({ type: "error", error: "coreml: no_gpu" })}\n`);
+      child.emit("exit", 1, null);
+    });
+    const dir = await manifestDir();
+    const classifier = await startLocalClassifier({
+      directory: dir,
+      manifest: await loadClassifierManifest(dir),
+      env: {},
+      platform: "darwin",
+      spawnPiped: spawn,
+      requestTimeoutMs: 500,
+    });
+    await expect(classifier.waitReady(500)).rejects.toThrow("no_gpu");
+    expect(classifier.isReady()).toBe(false);
+    await classifier.close();
+    expect(children[0]!.killed).toBe(true);
+  });
+
+  it("times out readiness and pending requests", async () => {
+    const { spawn } = spawning(() => {
+      // Never answers.
+    });
+    const dir = await manifestDir();
+    const classifier = await startLocalClassifier({
+      directory: dir,
+      manifest: await loadClassifierManifest(dir),
+      env: {},
+      platform: "linux",
+      spawnPiped: spawn,
+      requestTimeoutMs: 20,
+    });
+    await expect(classifier.waitReady(20)).rejects.toMatchObject({ code: "timeout" });
+    await classifier.close();
+
+    const second = spawning((child) => {
+      child.stdout.write(`${JSON.stringify({ type: "ready", backend: "cuda" })}\n`);
+      // Ignore requests.
+    });
+    const ready = await startLocalClassifier({
+      directory: dir,
+      manifest: await loadClassifierManifest(dir),
+      env: {},
+      platform: "linux",
+      spawnPiped: second.spawn,
+      requestTimeoutMs: 20,
+    });
+    await ready.waitReady(100);
+    await expect(ready.classify("hi")).rejects.toMatchObject({ code: "timeout" });
+    await ready.close();
+  });
+});
