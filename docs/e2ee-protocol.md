@@ -1,4 +1,4 @@
-# End-to-end encryption protocol (`zro-hpke-v2`, beta)
+# End-to-end encryption protocol (`zro-hpke-v2`)
 
 This page is for anyone writing their own client instead of using `zro proxy` or `zro <agent> --e2ee`.
 It describes what goes over the wire. [`src/e2ee.ts`](../src/e2ee.ts) is the reference

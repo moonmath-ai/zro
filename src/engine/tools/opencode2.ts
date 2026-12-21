@@ -17,8 +17,7 @@ export const opencode2Tool: ToolModule = {
     const existing = await readOpenCodeConfig(userOpencodeRoot);
     const nextConfig = buildOpenCode2Config(existing, ctx.apiKey, ctx.models, true, {
       baseUrl: ctx.inferenceBaseUrl,
-      mcpUrl: ctx.mcpUrl,
-      noAuth: ctx.noAuth
+      mcpUrl: ctx.mcpUrl
     });
     nextConfig.model = `${PROVIDER_ID}/${ctx.model}`;
     const userFiles = await collectUserConfigFiles(userOpencodeRoot, opencodeRoot);
@@ -54,7 +53,7 @@ export function buildOpenCode2Config(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   useEnvReference = false,
-  endpoints: { baseUrl?: string; mcpUrl?: string; noAuth?: boolean } = {}
+  endpoints: { baseUrl?: string; mcpUrl?: string } = {}
 ): Record<string, unknown> {
   const next = { ...existing };
   if (typeof next.$schema !== "string") {
@@ -108,16 +107,14 @@ export function buildOpenCode2Config(
   const mcp = objectAt(next, "mcp");
   delete mcp[PROVIDER_ID];
   const servers = objectAt(mcp, "servers");
-  if (endpoints.noAuth && !endpoints.mcpUrl) {
-    delete servers[PROVIDER_ID];
-  } else {
-    servers[PROVIDER_ID] = {
-      type: "remote",
-      url: endpoints.mcpUrl ?? MCP_URL,
-      oauth: false,
-      ...(endpoints.noAuth ? {} : { headers: { Authorization: `Bearer {env:${ZRO_ENV_KEY}}` } })
-    };
-  }
+  servers[PROVIDER_ID] = {
+    type: "remote",
+    url: endpoints.mcpUrl ?? MCP_URL,
+    oauth: false,
+    headers: {
+      Authorization: `Bearer {env:${ZRO_ENV_KEY}}`
+    }
+  };
   return next;
 }
 

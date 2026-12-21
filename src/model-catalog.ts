@@ -5,7 +5,7 @@ import {
   type ZroModality,
   type ZroModalities,
 } from "./engine/constants.js";
-import { resolveControlPlaneRoot } from "./endpoints.js";
+import { isCustomInferenceRoot, resolveControlPlaneRoot } from "./endpoints.js";
 
 export interface ModelCatalog {
   version: 1;
@@ -22,16 +22,20 @@ export interface LoadedModelCatalog extends ModelCatalog {
 type CatalogOptions = {
   apiKey?: string;
   cacheRemote?: boolean;
-  noAuth?: boolean;
   inferenceRoot?: string;
   env: NodeJS.ProcessEnv;
   homeDir: string;
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 };
 
+const SIGNED_OUT_CATALOG_ERROR = "No model catalog is available. Run zro login or set ZRO_API_KEY.";
+
 export class CatalogAuthenticationError extends Error {
-  constructor(public readonly status: number) {
-    super(`Zro rejected the API key (HTTP ${status}).`);
+  constructor(
+    public readonly status: number,
+    public readonly endpointRoot?: string,
+  ) {
+    super(`${endpointRoot ?? "Zro"} rejected the API key (HTTP ${status}).`);
     this.name = "CatalogAuthenticationError";
   }
 }
@@ -44,7 +48,12 @@ export class CatalogUnavailableError extends Error {
 }
 
 export async function loadModelCatalog(options: CatalogOptions): Promise<LoadedModelCatalog> {
-  if (options.noAuth) return loadPublicCatalog(options, options.inferenceRoot);
+  if (options.inferenceRoot && isCustomInferenceRoot(options.inferenceRoot, options.env)) {
+    if (!options.apiKey) {
+      throw new Error(SIGNED_OUT_CATALOG_ERROR);
+    }
+    return loadPublicCatalog(options, options.inferenceRoot, options.apiKey);
+  }
 
   let fetchFailure: unknown;
   if (options.apiKey) {
@@ -69,14 +78,24 @@ export async function loadModelCatalog(options: CatalogOptions): Promise<LoadedM
   if (fetchFailure) {
     throw new CatalogUnavailableError(fetchFailure instanceof Error ? fetchFailure.message : String(fetchFailure));
   }
-  throw new Error("No model catalog is available. Run zro login to load models.");
+  throw new Error(SIGNED_OUT_CATALOG_ERROR);
 }
 
 export async function invalidateModelCatalog(
   options: Pick<CatalogOptions, "env" | "homeDir">,
 ): Promise<void> {
+  await removeOptionalCacheFile(modelCatalogCachePath(options));
+}
+
+export async function invalidatePublicModelCatalog(
+  options: Pick<CatalogOptions, "env" | "homeDir">,
+): Promise<void> {
+  await removeOptionalCacheFile(publicModelCatalogCachePath(options));
+}
+
+async function removeOptionalCacheFile(filePath: string): Promise<void> {
   try {
-    await fs.rm(modelCatalogCachePath(options));
+    await fs.rm(filePath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
     throw error;
@@ -119,12 +138,9 @@ function catalogRoot(env: NodeJS.ProcessEnv): string {
 
 async function loadPublicCatalog(
   options: CatalogOptions,
-  inferenceRoot: string | undefined,
+  inferenceRoot: string,
+  apiKey: string,
 ): Promise<LoadedModelCatalog> {
-  if (!inferenceRoot) {
-    throw new Error("No-auth mode needs an inference URL. Pass --inference-url or set ZRO_INFERENCE_URL.");
-  }
-
   let source: CatalogSource = "remote";
   let catalog: ModelCatalog | null = null;
   let fetchFailure: unknown;
@@ -147,7 +163,7 @@ async function loadPublicCatalog(
     );
   }
 
-  const activeIds = await fetchActiveModelIds(options, inferenceRoot);
+  const activeIds = await fetchActiveModelIds(options, inferenceRoot, apiKey);
   return { ...intersectCatalog(catalog, activeIds), source };
 }
 
@@ -163,12 +179,22 @@ async function fetchPublicCatalog(options: CatalogOptions): Promise<ModelCatalog
   return parseModelCatalog(await response.json());
 }
 
-async function fetchActiveModelIds(options: CatalogOptions, inferenceRoot: string): Promise<Set<string>> {
+async function fetchActiveModelIds(
+  options: CatalogOptions,
+  inferenceRoot: string,
+  apiKey: string,
+): Promise<Set<string>> {
   const fetcher = options.fetch ?? globalThis.fetch;
   const root = inferenceRoot.replace(/\/+$/, "");
   const response = await fetcher(`${root}/v1/models`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
     signal: AbortSignal.timeout(5_000),
   });
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel().catch(() => {});
+    await invalidatePublicModelCatalog(options).catch(() => {});
+    throw new CatalogAuthenticationError(response.status, root);
+  }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     throw new Error(`Inference gateway model list request failed with HTTP ${response.status}.`);

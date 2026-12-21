@@ -52,13 +52,12 @@ ${colors.strong("Make it yours")}
 
 ${colors.strong("Inference endpoint")}
   zro claude --inference-url https://gateway.example
-                             Send inference to another OpenAI-compatible gateway
-  zro models --no-auth --inference-url https://gateway.example
-                             Use a no-auth gateway with public model metadata
+                             Route inference, models, and MCP to a dedicated gateway
+  zro status --inference-url https://gateway.example
+                             Check auth and reachability against that gateway
   zro claude --e2ee          Encrypt prompts & completions end-to-end via local proxy
   zro proxy --port 8787      Run standalone localhost E2EE proxy for any OpenAI/Anthropic client
-  ZRO_INFERENCE_URL          Default inference root (flag wins)
-  ZRO_NO_AUTH=1              Shorthand for --no-auth
+  ZRO_INFERENCE_URL          Default inference gateway root (flag wins)
   ZRO_E2EE=1                 Enable E2EE on every launch (flag wins)
   ZRO_E2EE_ROOT_PUBKEY       Pinned base64url Ed25519 root pubkey for manifest verification
   ZRO_NO_UPDATE_CHECK=1      Never check for or offer new zro releases

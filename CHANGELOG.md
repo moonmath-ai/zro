@@ -13,6 +13,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   to update, remind you tomorrow, or skip that version. The check runs in the background at most
   once a day; `ZRO_NO_UPDATE_CHECK=1` turns it off.
 
+## [0.5.0] - 2026-12-15
+
+### Changed
+
+- **End-to-end encrypted prompts (`--e2ee` / `zro proxy`) graduated from beta.** Post-quantum
+  X-Wing (`zro-hpke-v2`) prompt and completion encryption with dual Ed25519 + ML-DSA-65 manifest
+  verification is now part of the stable `0.5.0` release.
+- **Authenticated `--inference-url` for dedicated gateways.** Dedicated gateways now authenticate
+  with your regular Zro API key (`zro login` or `ZRO_API_KEY`). Setting `--inference-url` or
+  `ZRO_INFERENCE_URL` routes inference, model listing (`zro models`), key verification, and MCP
+  requests to that gateway, and `zro status --inference-url` checks authentication and
+  reachability against it.
+
+### Removed
+
+- **`--no-auth` and `ZRO_NO_AUTH`.** Unauthenticated gateway mode has been removed now that
+  dedicated gateways use standard API key authentication.
+
 ## [0.5.0-beta.3] - 2026-12-07
 
 ### Changed
