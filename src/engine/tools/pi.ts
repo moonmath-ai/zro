@@ -28,7 +28,7 @@ export const piTool: ToolModule = {
       args: [
         "--provider", PROVIDER_ID,
         "--model", ctx.model,
-        "--extension", PI_MCP_EXTENSION,
+        ...(ctx.mcpUrl === null ? [] : ["--extension", PI_MCP_EXTENSION]),
         ...ctx.extraArgs
       ],
       env: {
@@ -41,7 +41,7 @@ export const piTool: ToolModule = {
           path: filePath,
           contents: jsonSerializer.stringify(nextConfig)
         },
-        {
+        ...(ctx.mcpUrl === null ? [] : [{
           path: mcpConfigPath,
           contents: jsonSerializer.stringify({
             mcpServers: {
@@ -55,7 +55,7 @@ export const piTool: ToolModule = {
               }
             }
           })
-        }
+        }])
       ],
       message: "Launch Pi with Zro"
     };

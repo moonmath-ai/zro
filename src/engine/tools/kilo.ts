@@ -150,7 +150,7 @@ export function buildKiloConfigOverlay(
   model: string,
   modelSpecs: readonly ZroModel[],
   baseUrl = BASE_URL,
-  mcpUrl = MCP_URL,
+  mcpUrl: string | null = MCP_URL,
 ): Record<string, unknown> {
   const models = Object.fromEntries(modelSpecs.map((spec) => [
     spec.id,
@@ -183,17 +183,19 @@ export function buildKiloConfigOverlay(
         models,
       },
     },
-    mcp: {
-      [PROVIDER_ID]: {
-        type: "remote",
-        url: mcpUrl,
-        headers: {
-          Authorization: `Bearer {env:${ZRO_ENV_KEY}}`,
+    ...(mcpUrl === null ? {} : {
+      mcp: {
+        [PROVIDER_ID]: {
+          type: "remote",
+          url: mcpUrl,
+          headers: {
+            Authorization: `Bearer {env:${ZRO_ENV_KEY}}`,
+          },
+          enabled: true,
+          oauth: false,
         },
-        enabled: true,
-        oauth: false,
       },
-    },
+    }),
     experimental: {
       openTelemetry: false,
     },

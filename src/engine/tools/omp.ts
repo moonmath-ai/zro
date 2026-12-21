@@ -141,10 +141,10 @@ export const ompTool: ToolModule = {
           path: path.join(agentDir, "models.yml"),
           contents: yamlSerializer.stringify(buildOmpModelsConfig(ctx.models, ctx.inferenceBaseUrl)),
         },
-        {
+        ...(ctx.mcpUrl === null ? [] : [{
           path: path.join(agentDir, "mcp.json"),
           contents: jsonSerializer.stringify(buildOmpMcpConfig(ctx.mcpUrl)),
-        },
+        }]),
         ...userFiles,
       ],
       message: "Launch Oh My Pi with Zro",
