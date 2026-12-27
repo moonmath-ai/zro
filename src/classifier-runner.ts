@@ -23,10 +23,15 @@ def read_manifest(model_dir):
 def softmax_flagged(logits):
     first = float(logits[0])
     second = float(logits[1])
+    if not (math.isfinite(first) and math.isfinite(second)):
+        raise ValueError("non_finite_output")
     peak = max(first, second)
     a = math.exp(first - peak)
     b = math.exp(second - peak)
-    return b / (a + b)
+    probability = b / (a + b)
+    if not math.isfinite(probability):
+        raise ValueError("non_finite_output")
+    return probability
 
 
 def parse_version(text):
@@ -178,7 +183,10 @@ class CudaBackend:
         with torch.inference_mode():
             logits = self.model(input_ids=input_ids, attention_mask=attention_mask).logits
             prob = torch.softmax(logits.float(), dim=-1)[0][1]
-        return float(prob.item())
+        probability = float(prob.item())
+        if not math.isfinite(probability):
+            raise ValueError("non_finite_output")
+        return probability
 
 
 def build_backend(model_dir, manifest):
