@@ -57,10 +57,10 @@ describe("DeepSeek Harness config", () => {
     ]);
   });
 
-  it("honors gateway endpoints and omits MCP in no-auth mode", () => {
+  it("honors gateway endpoints and omits MCP when web tools are off", () => {
     const text = buildDshPatch("glm-5.3", TEST_MODELS, {
       baseUrl: "https://gateway.example/v1",
-      noAuth: true,
+      mcpUrl: null,
     });
     const patch = parsePatch(text);
     const provider = (patch[1].config as any).providers[PROVIDER_ID];
@@ -70,24 +70,39 @@ describe("DeepSeek Harness config", () => {
     expect(text).not.toContain("Authorization");
   });
 
-  it("isolates DSH_HOME and launches the web profile", async () => {
+  it("keeps DSH_HOME across launches and overlays the web profile", async () => {
     const home = "/tmp/zro-dsh-test";
     const plan = await dshTool.launch(context(home));
-    const dshHome = path.join(home, "session", "dsh");
+    const dshHome = path.join(home, ".config", "zro", "dsh");
+    const patchPath = path.join(home, "session", "dsh", "zro.patch.yml");
 
     expect(plan).toMatchObject({
       tool: "dsh",
       command: "dsh",
-      args: ["web", "--no-open"],
+      args: ["web", "--patch", patchPath, "--no-open"],
       env: {
         DSH_HOME: dshHome,
         [ZRO_ENV_KEY]: "sk-dsh-secret",
       },
     });
-    expect(plan.files?.[0].path).toBe(
-      path.join(dshHome, "profiles", "web", "cordis.patch.yml"),
-    );
+    expect(plan.files?.[0].path).toBe(patchPath);
     expect(String(plan.files?.[0].contents)).not.toContain("sk-dsh-secret");
+  });
+});
+
+describe("DeepSeek Harness arguments", () => {
+  const patchPath = path.join("/tmp/zro-dsh-test", "session", "dsh", "zro.patch.yml");
+
+  it.each([
+    [[], ["web", "--patch", patchPath]],
+    [["headless", "run the tests"], ["headless", "--patch", patchPath, "run the tests"]],
+    [["--profile", "headless"], ["--patch", patchPath, "--profile", "headless"]],
+    [["--profile=tui"], ["--patch", patchPath, "--profile=tui"]],
+    [["plugin", "--profile", "web", "list"], ["plugin", "--profile", "web", "list"]],
+  ])("maps %j", async (extraArgs, expected) => {
+    const plan = await dshTool.launch({ ...context("/tmp/zro-dsh-test"), extraArgs });
+
+    expect(plan.args).toEqual(expected);
   });
 });
 
@@ -102,7 +117,6 @@ function context(homeDir: string): LaunchContext {
     inferenceRoot: "https://zro.moonmath.ai",
     inferenceBaseUrl: BASE_URL,
     mcpUrl: MCP_URL,
-    noAuth: false,
     env: {},
     model: "glm-5.3",
     models: TEST_MODELS,

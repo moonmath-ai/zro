@@ -17,14 +17,17 @@ export const dshTool: ToolModule = {
   id: "dsh",
   label: "DeepSeek Harness",
   async launch(ctx) {
-    const dshHome = path.join(ctx.tempDir, "dsh");
-    const patchPath = path.join(dshHome, "profiles", "web", "cordis.patch.yml");
+    // DSH_HOME holds sessions, workspaces and UI settings, so it outlives the launch. It stays apart
+    // from the user's own ~/.dsh. Zro's config is a per-launch overlay passed with --patch.
+    const configRoot = ctx.env.XDG_CONFIG_HOME || path.join(ctx.homeDir, ".config");
+    const dshHome = path.join(configRoot, "zro", "dsh");
+    const patchPath = path.join(ctx.tempDir, "dsh", "zro.patch.yml");
     return {
       tool: "dsh",
       label: "DeepSeek Harness",
       model: ctx.model,
       command: "dsh",
-      args: ["web", ...ctx.extraArgs],
+      args: dshArgs(patchPath, ctx.extraArgs),
       env: {
         DSH_HOME: dshHome,
         [ZRO_ENV_KEY]: ctx.apiKey,
@@ -35,8 +38,7 @@ export const dshTool: ToolModule = {
           path: patchPath,
           contents: buildDshPatch(ctx.model, ctx.models, {
             baseUrl: ctx.inferenceBaseUrl,
-            mcpUrl: ctx.mcpUrl,
-            noAuth: ctx.noAuth
+            mcpUrl: ctx.mcpUrl
           })
         }
       ],
@@ -45,10 +47,21 @@ export const dshTool: ToolModule = {
   }
 };
 
+/** Boots the web profile unless the user's own arguments already name one. */
+function dshArgs(patchPath: string, extraArgs: readonly string[]): string[] {
+  const [first, ...rest] = extraArgs;
+  // `dsh plugin` manages a profile's packages and takes no overlay.
+  if (first === "plugin") return [...extraArgs];
+  const overlay = ["--patch", patchPath];
+  if (first !== undefined && !first.startsWith("-")) return [first, ...overlay, ...rest];
+  const namesProfile = extraArgs.some((arg) => arg === "--profile" || arg.startsWith("--profile="));
+  return namesProfile ? [...overlay, ...extraArgs] : ["web", ...overlay, ...extraArgs];
+}
+
 export function buildDshPatch(
   model: string,
   modelSpecs: readonly ZroModel[],
-  options: { baseUrl?: string; mcpUrl?: string; noAuth?: boolean } = {}
+  options: { baseUrl?: string; mcpUrl?: string | null } = {}
 ): string {
   const entries: unknown[] = [
     {
@@ -79,7 +92,8 @@ export function buildDshPatch(
     }
   ];
 
-  if (!options.noAuth || options.mcpUrl) {
+  // null means the launch turned Zro's web tools off.
+  if (options.mcpUrl !== null) {
     const authorization = new YAML.Scalar(`"Bearer " + process.env.${ZRO_ENV_KEY}`);
     authorization.tag = "!!js";
     entries.push({
@@ -91,7 +105,7 @@ export function buildDshPatch(
             transport: "streamable-http",
             serverName: DSH_MCP_SERVER_NAME,
             url: options.mcpUrl ?? MCP_URL,
-            ...(options.noAuth ? {} : { headers: { Authorization: authorization } })
+            headers: { Authorization: authorization }
           }
         }
       ]

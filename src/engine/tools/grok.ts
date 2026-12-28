@@ -22,7 +22,7 @@ export const grokTool: ToolModule = {
       },
       files: [{
         path: configPath,
-        contents: buildGrokConfig(ctx.model, ctx.apiKey, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl, ctx.noAuth)
+        contents: buildGrokConfig(ctx.model, ctx.apiKey, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl)
       }],
       message: "Launch Grok Build with Zro"
     };
@@ -34,8 +34,7 @@ function buildGrokConfig(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   baseUrl: string,
-  mcpUrl: string,
-  noAuth: boolean,
+  mcpUrl: string | null,
 ): string {
   const lines: string[] = [];
 
@@ -65,10 +64,10 @@ function buildGrokConfig(
     lines.push("");
   }
 
-  if (!noAuth || mcpUrl) {
+  if (mcpUrl !== null) {
     lines.push(`[mcp_servers.${PROVIDER_ID}]`);
     lines.push(`url = ${tomlString(mcpUrl)}`);
-    if (!noAuth) lines.push(`headers = { "Authorization" = ${tomlString(`Bearer ${apiKey}`)} }`);
+    lines.push(`headers = { "Authorization" = ${tomlString(`Bearer ${apiKey}`)} }`);
     lines.push("");
   }
 
