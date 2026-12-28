@@ -172,6 +172,31 @@ listens on `127.0.0.1` by default. Use `--host` only on a network you trust, sin
 can reach it can send requests with their own key. `--inference-url` and `--e2ee-root-pubkey`
 (or `ZRO_E2EE_ROOT_PUBKEY`) point it at another deployment, for example staging.
 
+### Local auto-mode judge (paid plans, opt-in)
+
+Claude Code's auto-mode tool-call reviews can run locally on your machine instead of through
+the gateway classifier:
+
+```bash
+zro claude --local-judge
+```
+
+- **Opt-in only.** Without `--local-judge`, behavior is unchanged. It is supported only for
+  Claude Code and cannot be combined with `--e2ee`.
+- **Paid plans only.** Each `--local-judge` launch checks the signed-in account with Zro
+  before using or downloading the model. Free accounts, pre-paid/no-auth setups, and accounts
+  without a paid subscription keep using the gateway judge.
+- **First-run setup.** On first use, zro verifies the machine has a supported GPU (Apple
+  Silicon/CoreML or an NVIDIA GPU), installs an isolated runtime under
+  `~/.cache/zro/classifier/runtime/`, and downloads the classifier files into
+  `~/.cache/zro/classifier/<version>/`. Progress is printed to stderr; later runs reuse the
+  cache. The model and runtime are not stored inside the `zro` package.
+- **Fallback.** If the machine is unsupported, setup or download fails, the model cannot load,
+  or the check is denied, zro prints the reason and continues with the normal gateway judge.
+- `ZRO_CLASSIFIER_DIR` points zro at a local artifact directory for development and skips the
+  download/entitlement path. `ZRO_CLASSIFIER_PYTHON` overrides the Python interpreter used
+  for the local judge.
+
 ---
 
 ## Supported coding agents

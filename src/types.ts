@@ -85,6 +85,8 @@ export interface RunIo {
   spawn?: SpawnProcess;
   spawnPiped?: PipedSpawn;
   platform?: NodeJS.Platform;
+  arch?: string;
+  systemVersion?: string;
   version?: string;
   execPath?: string;
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;

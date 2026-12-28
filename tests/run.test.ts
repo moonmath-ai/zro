@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { constants, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
+import { constants, createHash, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -1001,6 +1001,102 @@ describe("local judge launch integration", () => {
     expect(baseUrl).toBe(ENDPOINT_ROOT);
     expect(await streamText(stderr)).toContain("no_gpu");
     expect(child.killed).toBe(true);
+  });
+
+  it("tells a free account that local judging requires a paid plan", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-free-"));
+    const stderr = new PassThrough();
+    let baseUrl = "";
+    let created = false;
+    const code = await run(["claude", "--local-judge"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: async (input, init) => {
+        if (String(input).includes("/api/cli/classifier")) {
+          return Response.json(
+            { error: "Local judge is available on paid plans.", code: "paid_plan_required" },
+            { status: 403 },
+          );
+        }
+        return lineupCatalogFetch(input, init);
+      },
+      spawnPiped: (() => {
+        created = true;
+        return new FakePipedChild() as unknown as ChildProcess;
+      }) as RunIo["spawnPiped"],
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(created).toBe(false);
+    expect(baseUrl).toBe(ENDPOINT_ROOT);
+    expect(await streamText(stderr)).toContain("Local judge is available on paid plans");
+  });
+
+  it("downloads the model with progress before launching the local judge", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-download-"));
+    const manifest = Buffer.from(JSON.stringify({
+      id: "test",
+      maxTokens: 8192,
+      threshold: 0.5,
+      trim: { initialBudget: 24000, budgetStep: 512 },
+    }));
+    const weights = Buffer.from("downloaded-weights");
+    const sha = (value: Buffer) => createHash("sha256").update(value).digest("hex");
+    const grant = {
+      version: "v6-download",
+      platform: "darwin-arm64",
+      runtime: {
+        id: "coreml-test",
+        python: "3.12",
+        packages: ["coremltools==9.0"],
+        uv: { urls: {} },
+      },
+      files: [
+        { path: "manifest.json", size: manifest.length, sha256: sha(manifest) },
+        { path: "model/weights.bin", size: weights.length, sha256: sha(weights) },
+      ],
+    };
+    const stderr = new PassThrough();
+    const { spawnPiped } = readyPiped();
+    let baseUrl = "";
+    const code = await run(["claude", "--local-judge"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      spawnPiped,
+      env: {
+        ZRO_API_KEY: "sk-local-secret",
+        ZRO_CLASSIFIER_PYTHON: "fake",
+      },
+      fetch: async (input, init) => {
+        const url = String(input);
+        if (url.includes("/api/cli/classifier?")) return Response.json(grant);
+        if (url.includes("/api/cli/classifier/file?")) {
+          const filePath = new URL(url).searchParams.get("path");
+          return new Response(filePath === "manifest.json" ? manifest : weights, { status: 200 });
+        }
+        return lineupCatalogFetch(input, init);
+      },
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const errorText = await streamText(stderr);
+    expect(errorText).toContain("Local judge: downloading model v6-download");
+    expect(errorText).toContain("100%");
+    expect(await fs.readFile(
+      path.join(home, ".cache", "zro", "classifier", "v6-download", "model", "weights.bin"),
+    )).toEqual(weights);
   });
 });
 

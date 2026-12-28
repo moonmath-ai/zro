@@ -43,10 +43,10 @@ import {
 import { startE2eeProxy, type RunningE2eeProxy } from "./e2ee-proxy.js";
 import {
   loadClassifierManifest,
-  resolveClassifierDir,
   startLocalClassifier,
   type LocalClassifier,
 } from "./classifier.js";
+import { ClassifierSetupError, prepareLocalJudge } from "./classifier-setup.js";
 import { startJudgeProxy, type RunningJudgeProxy } from "./judge-proxy.js";
 import { isNoAuth, resolveControlPlaneRoot, resolveInference, resolveMcpUrl } from "./endpoints.js";
 import { describeTool } from "./catalog.js";
@@ -372,12 +372,32 @@ async function launch(
 
     if (request.localJudge) {
       try {
-        const directory = resolveClassifierDir(io.homeDir, env);
-        const manifest = await loadClassifierManifest(directory);
-        classifier = await startLocalClassifier({
-          directory,
-          manifest,
+        if (noAuth && !env.ZRO_CLASSIFIER_DIR) {
+          throw new ClassifierSetupError("account_required", "Local judge requires a Zro account.");
+        }
+        const prepared = await prepareLocalJudge({
+          root: resolveControlPlaneRoot(env),
+          apiKey: key.apiKey,
+          platformInfo: {
+            platform: io.platform ?? process.platform,
+            arch: io.arch ?? process.arch,
+            systemVersion: io.systemVersion,
+            env,
+          },
           env,
+          homeDir: io.homeDir,
+          fetch: io.fetch,
+          spawnPiped: io.spawnPiped,
+          onProgress: (line) => io.stderr.write(`${line}\n`),
+        });
+        const manifest = await loadClassifierManifest(prepared.directory);
+        const classifierEnv = prepared.python
+          ? { ...env, ZRO_CLASSIFIER_PYTHON: prepared.python }
+          : env;
+        classifier = await startLocalClassifier({
+          directory: prepared.directory,
+          manifest,
+          env: classifierEnv,
           platform: io.platform ?? process.platform,
           spawnPiped: io.spawnPiped,
           debug: env.ZRO_CLASSIFIER_DEBUG === "1"
@@ -394,7 +414,13 @@ async function launch(
         await classifier?.close().catch(() => undefined);
         classifier = undefined;
         localJudgeProxy = undefined;
-        io.stderr.write(`Local judge unavailable: ${messageOf(error)}. Tool calls go to DeepSeek.\n`);
+        if (error instanceof ClassifierSetupError && error.code === "paid_plan_required") {
+          io.stderr.write("Local judge is available on paid plans. Tool calls go to DeepSeek.\n");
+        } else if (error instanceof ClassifierSetupError && error.code === "account_required") {
+          io.stderr.write("Local judge requires a Zro account. Tool calls go to DeepSeek.\n");
+        } else {
+          io.stderr.write(`Local judge unavailable: ${messageOf(error)}. Tool calls go to DeepSeek.\n`);
+        }
       }
     }
 
@@ -1488,6 +1514,7 @@ function defaultIo(): RunIo {
     spawn: nodeSpawn as SpawnProcess,
     spawnPiped: nodeSpawn as unknown as RunIo["spawnPiped"],
     platform: process.platform,
+    arch: process.arch,
     version: PACKAGE_VERSION
   };
 }
