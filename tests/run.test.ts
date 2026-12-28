@@ -888,16 +888,33 @@ describe("local judge launch integration", () => {
     }
   }
 
-  async function classifierDir(overrides: Record<string, unknown> = {}): Promise<string> {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-"));
-    await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify({
+  function grantedFetch(version: string) {
+    const manifest = Buffer.from(JSON.stringify({
       id: "test",
       maxTokens: 8192,
       threshold: 0.5,
       trim: { initialBudget: 24000, budgetStep: 512 },
-      ...overrides,
     }));
-    return dir;
+    const digest = createHash("sha256").update(manifest).digest("hex");
+    const grant = {
+      version,
+      platform: "darwin-arm64",
+      runtime: {
+        id: "coreml-test",
+        python: "3.12",
+        packages: ["coremltools==9.0"],
+        uv: { urls: {} },
+      },
+      files: [{ path: "manifest.json", size: manifest.length, sha256: digest }],
+    };
+    return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/api/cli/classifier?")) return Response.json(grant);
+      if (url.includes("/api/cli/classifier/file?")) {
+        return new Response(new Uint8Array(manifest), { status: 200 });
+      }
+      return lineupCatalogFetch(input, init);
+    };
   }
 
   function readyPiped(): { children: FakePipedChild[]; spawnPiped: RunIo["spawnPiped"] } {
@@ -953,15 +970,17 @@ describe("local judge launch integration", () => {
 
   it("starts a localhost judge proxy, uses the local-judge config dir, and closes the helper", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-launch-"));
-    const dir = await classifierDir();
     const { children, spawnPiped } = readyPiped();
     let baseUrl = "";
     let settingsPath = "";
     const code = await run(["claude", "--local-judge"], {
       ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
       spawnPiped,
-      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_DIR: dir, ZRO_CLASSIFIER_PYTHON: "fake" },
-      fetch: lineupCatalogFetch,
+      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_PYTHON: "fake" },
+      fetch: grantedFetch("v6-launch"),
       spawn: fakeExitSpawn((_command, args, options) => {
         baseUrl = String(options.env.ANTHROPIC_BASE_URL);
         settingsPath = String(args[args.indexOf("--settings") + 1]);
@@ -979,7 +998,6 @@ describe("local judge launch integration", () => {
 
   it("falls back to DeepSeek when the helper cannot load a backend", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-nogpu-"));
-    const dir = await classifierDir();
     const child = new FakePipedChild();
     const spawnPiped = (() => {
       setImmediate(() => child.stdout.write(`${JSON.stringify({ type: "error", error: "no_gpu" })}\n`));
@@ -989,10 +1007,13 @@ describe("local judge launch integration", () => {
     let baseUrl = "";
     const code = await run(["claude", "--local-judge"], {
       ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
       stderr,
       spawnPiped,
-      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_DIR: dir, ZRO_CLASSIFIER_PYTHON: "fake" },
-      fetch: lineupCatalogFetch,
+      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_PYTHON: "fake" },
+      fetch: grantedFetch("v6-nogpu"),
       spawn: fakeExitSpawn((_command, _args, options) => {
         baseUrl = String(options.env.ANTHROPIC_BASE_URL);
       }),

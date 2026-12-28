@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import {
   ClassifierError,
   loadClassifierManifest,
-  resolveClassifierDir,
   startLocalClassifier,
 } from "../src/classifier.js";
 import type { PipedSpawn } from "../src/types.js";
@@ -74,13 +73,6 @@ describe("local classifier manifest", () => {
       const badDir = await manifestDir(bad);
       await expect(loadClassifierManifest(badDir)).rejects.toMatchObject({ code: "invalid_manifest" });
     }
-  });
-
-  it("resolves the default cache directory and the override", () => {
-    expect(resolveClassifierDir("/home/u", {})).toBe(path.join("/home/u", ".cache", "zro", "classifier"));
-    expect(resolveClassifierDir("/home/u", { XDG_CACHE_HOME: "/cache" }))
-      .toBe(path.join("/cache", "zro", "classifier"));
-    expect(resolveClassifierDir("/home/u", { ZRO_CLASSIFIER_DIR: "/models/judge" })).toBe("/models/judge");
   });
 });
 

@@ -193,9 +193,8 @@ zro claude --local-judge
   cache. The model and runtime are not stored inside the `zro` package.
 - **Fallback.** If the machine is unsupported, setup or download fails, the model cannot load,
   or the check is denied, zro prints the reason and continues with the normal gateway judge.
-- `ZRO_CLASSIFIER_DIR` points zro at a local artifact directory for development and skips the
-  download/entitlement path. `ZRO_CLASSIFIER_PYTHON` overrides the Python interpreter used
-  for the local judge.
+- `ZRO_CLASSIFIER_PYTHON` overrides the Python interpreter used for the local judge
+  (development only; it does not bypass the paid-plan artifact check).
 
 ---
 

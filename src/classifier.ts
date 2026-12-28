@@ -25,12 +25,6 @@ export class ClassifierError extends Error {
   }
 }
 
-export function resolveClassifierDir(homeDir: string, env: NodeJS.ProcessEnv): string {
-  if (env.ZRO_CLASSIFIER_DIR) return env.ZRO_CLASSIFIER_DIR;
-  const cacheRoot = env.XDG_CACHE_HOME || path.join(homeDir, ".cache");
-  return path.join(cacheRoot, "zro", "classifier");
-}
-
 export async function loadClassifierManifest(directory: string): Promise<ClassifierManifest> {
   let parsed: unknown;
   try {

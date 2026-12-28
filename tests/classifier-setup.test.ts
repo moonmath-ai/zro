@@ -212,24 +212,6 @@ describe("local judge first-run setup", () => {
     expect(world.fetched.some((url) => url.endsWith(".tar.gz"))).toBe(false);
   });
 
-  it("uses ZRO_CLASSIFIER_DIR as a development override without contacting the control plane", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-judge-override-"));
-    let fetched = false;
-    const prepared = await prepareLocalJudge({
-      root: "https://control.test",
-      apiKey: "sk-paid",
-      platformInfo: platformInfo({}),
-      env: { ZRO_CLASSIFIER_DIR: "/tmp/model" },
-      homeDir: home,
-      fetch: async () => {
-        fetched = true;
-        return new Response("no", { status: 500 });
-      },
-    });
-    expect(prepared).toEqual({ directory: "/tmp/model" });
-    expect(fetched).toBe(false);
-  });
-
   it("reports paid-plan denial and rejects a corrupt download", async () => {
     const free = await setupWorld({ paid: false });
     await expect(prepareLocalJudge({

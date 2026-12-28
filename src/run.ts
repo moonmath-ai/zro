@@ -372,7 +372,7 @@ async function launch(
 
     if (request.localJudge) {
       try {
-        if (noAuth && !env.ZRO_CLASSIFIER_DIR) {
+        if (noAuth) {
           throw new ClassifierSetupError("account_required", "Local judge requires a Zro account.");
         }
         const prepared = await prepareLocalJudge({

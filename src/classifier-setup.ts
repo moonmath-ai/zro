@@ -521,9 +521,6 @@ async function ensureRuntime(options: {
 }
 
 export async function prepareLocalJudge(options: PrepareLocalJudgeOptions): Promise<PreparedLocalJudge> {
-  if (options.env.ZRO_CLASSIFIER_DIR) {
-    return { directory: options.env.ZRO_CLASSIFIER_DIR };
-  }
   const platform = await resolveClassifierPlatform(options.platformInfo);
   if (!platform) {
     throw new ClassifierSetupError("unsupported_platform", "No supported local GPU was found.");
