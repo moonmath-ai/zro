@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **DeepSeek Harness support.** `zro install dsh` (aliases `deepseek` and
+  `deepseek-harness`) launches the DeepSeek Harness web profile with Zro models and MCP, in its
+  own `DSH_HOME` that keeps sessions between launches.
 - **`--no-web-search` / `ZRO_WEB_SEARCH=0`.** Launch any agent without Zro's MCP server, so it
   gets neither the web search nor the fetch tools.
 

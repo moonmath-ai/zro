@@ -15,7 +15,7 @@ const REASONING_TIMEOUT_MS = 300_000;
 // discovered by the matrix (so version + compatibility checks run), but they
 // have no cache/reasoning probes. They are recorded as explicitly skipped so
 // the report never shows a green `ok: true` with an empty `checks` array.
-const SKIPPED_LIVE_HARNESSES = new Set(["hermes", "openclaw"]);
+const SKIPPED_LIVE_HARNESSES = new Set(["dsh", "hermes", "openclaw"]);
 if (!apiKey || apiKey === "ci-fake-key") {
   throw new Error("ZRO_API_KEY must contain a live API test key");
 }
@@ -23,7 +23,7 @@ if (!apiKey || apiKey === "ci-fake-key") {
 const zroBin = process.env.ZRO_BIN || "zro";
 const reportPath = process.env.ZRO_REPORT || path.resolve("artifacts/zro-live-report.json");
 const runId = (process.env.ZRO_CI_RUN_ID || `${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, "-");
-const supportedHarnesses = ["claude", "codex", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
+const supportedHarnesses = ["claude", "codex", "dsh", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
 const requestedHarness = process.argv[2] || "all";
 if (requestedHarness !== "all" && !supportedHarnesses.includes(requestedHarness)) {
   throw new Error(`Unknown harness ${requestedHarness}. Expected one of: ${supportedHarnesses.join(", ")}`);
@@ -152,6 +152,7 @@ async function collectVersions() {
   const clientCommands = {
     claude: ["claude", "--version"],
     codex: ["codex", "--version"],
+    dsh: ["dsh", "--version"],
     grok: ["grok", "--version"],
     kilo: ["kilo", "--version"],
     omp: ["omp", "--version"],

@@ -177,6 +177,7 @@ can reach it can send requests with their own key. `--inference-url` and `--e2ee
 | [Claude Code](https://www.anthropic.com/claude-code) | `zro install claude` | Anthropic's coding agent |
 | [Codex CLI](https://developers.openai.com/codex/) | `zro install codex` | OpenAI's terminal agent |
 | [Codex App](https://developers.openai.com/codex/) | `zro install codex-app` | OpenAI's desktop app |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | `zro install dsh` | DeepSeek's plugin-based agent harness (Node 24.22.3+ or 26.13.1+) |
 | [Kilo Code](https://kilocode.ai/) | `zro install kilo` | Kilo's terminal coding agent |
 | [Oh My Pi](https://ohmy.ai) | `zro install omp` | Power-user terminal agent |
 | [OpenCode](https://opencode.ai) | `zro install opencode` | Open-source coding agent |
@@ -188,7 +189,7 @@ can reach it can send requests with their own key. `--inference-url` and `--e2ee
 | [Prime Agent](https://primeintellect.ai) | `zro install prime` | Prime Intellect's self-improving RLM agent |
 
 Each adapter launches the installed tool as a child process with isolated, Zro-owned
-configuration. Session files are temporary; Codex App uses a persistent Zro-owned home.
+configuration. Session files are temporary, except that Codex App and DeepSeek Harness use a persistent Zro-owned home.
 Pass native tool arguments after `--` (for example `zro oc -- --help`). The last
 tool/model pair is remembered and reopened with `zro again`.
 
