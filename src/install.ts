@@ -6,11 +6,10 @@ import type { SpawnProcess } from "./engine/types.js";
 import type { RunIo } from "./types.js";
 import { spawnCommand } from "./process.js";
 import { selfUpdate } from "./selfupdate.js";
+import { releaseBuild } from "./update-check.js";
 
 const ZRO_PACKAGE = "@moonmath-ai/zro";
 
-declare const __ZRO_VERSION__: string | undefined;
-declare const __ZRO_PLATFORM__: string | undefined;
 
 export interface InstallArgs {
   tool?: string;
@@ -24,8 +23,8 @@ export async function install(
   env: NodeJS.ProcessEnv,
 ): Promise<number> {
   if (!request.tool) {
-    // The single-executable build inlines these; the npm build leaves them undefined.
-    if (typeof __ZRO_VERSION__ === "string") {
+    const build = releaseBuild();
+    if (build) {
       if (request.version) {
         io.stderr.write(
           "Release binaries cannot install a specific version of zro.\n" +
@@ -34,14 +33,14 @@ export async function install(
         );
         return 1;
       }
-      if (typeof __ZRO_PLATFORM__ !== "string") {
+      if (!build.platform) {
         io.stderr.write("This zro build is missing its release platform and cannot self-update.\n");
         return 1;
       }
       return selfUpdate(
         {
-          currentVersion: __ZRO_VERSION__,
-          platform: __ZRO_PLATFORM__,
+          currentVersion: build.version,
+          platform: build.platform,
           execPath: io.execPath ?? process.execPath,
         },
         io,

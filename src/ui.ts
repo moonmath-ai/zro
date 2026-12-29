@@ -62,6 +62,7 @@ ${colors.strong("Inference endpoint")}
   zro claude --no-web-search Launch without Zro's web search and fetch tools
   ZRO_WEB_SEARCH=0           Leave out Zro's web search and fetch tools on every launch
   ZRO_E2EE_ROOT_PUBKEY       Pinned base64url Ed25519 root pubkey for manifest verification
+  ZRO_NO_UPDATE_CHECK=1      Never check for or offer new zro releases
 
 ${colors.strong("Tools")}
   ${TOOLS.map((tool) => tool.id).join("  ")}
@@ -123,6 +124,28 @@ export async function chooseInstall(
     colors,
   });
   return choice as "install" | "cancel";
+}
+
+export async function chooseUpdate(
+  currentVersion: string,
+  latestVersion: string,
+  stdin: Readable,
+  stdout: Writable,
+  colors: Theme,
+): Promise<"update" | "later" | "skip"> {
+  const choice = await choose({
+    stdin,
+    stdout,
+    title: `zro ${latestVersion} is available (you have ${currentVersion}).`,
+    options: [
+      { value: "update", label: `Update to ${latestVersion}`, hint: "Recommended" },
+      { value: "later", label: "Not now", hint: "Remind me tomorrow" },
+      { value: "skip", label: "Skip this version", hint: "Wait for the next release" },
+    ],
+    action: "continue",
+    colors,
+  });
+  return choice as "update" | "later" | "skip";
 }
 
 async function choose(options: {
