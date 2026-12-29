@@ -13,6 +13,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   to update, remind you tomorrow, or skip that version. The check runs in the background at most
   once a day; `ZRO_NO_UPDATE_CHECK=1` turns it off.
 
+## [0.5.1] - 2026-12-29
+
+### Added
+
+- **Nanocode support.** `zro install nanocode` (aliases `nc` and `nanocodex`) launches
+  Nanocode's Codex harness with Zro models and MCP, in a temporary `NANOCODE_HOME`. Zro's web
+  tools need a Nanocode build with MCP support, which its installer does not ship yet.
+- **DeepSeek Harness support.** `zro install dsh` (aliases `deepseek` and
+  `deepseek-harness`) launches the DeepSeek Harness web profile with Zro models and MCP, in its
+  own `DSH_HOME` that keeps sessions between launches.
+- **`--no-web-search` / `ZRO_WEB_SEARCH=0`.** Launch any agent without Zro's MCP server, so it
+  gets neither the web search nor the fetch tools.
+
+### Fixed
+
+- **Images in Pi and Oh My Pi.** Both now send images to the Zro models that accept them.
+- **Retired models in OpenCode and Kilo.** Their model lists no longer show Zro models that are
+  not in the live catalog. OpenCode 2 can still list them.
+
 ## [0.5.0] - 2026-12-15
 
 ### Changed

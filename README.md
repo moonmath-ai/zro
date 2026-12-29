@@ -106,6 +106,17 @@ directly on dedicated Zro gateways, and you can pass a gateway-specific key via
 - `zro status --inference-url` checks authentication and reachability against that gateway.
 - `zro login` and `zro feedback` continue to use `https://zro.moonmath.ai`.
 
+### Web tools
+
+Every launch adds Zro's MCP server, which gives the agent web search and fetch tools billed per
+call. Add `--no-web-search` (or set `ZRO_WEB_SEARCH=0`) to launch without it; this turns off
+fetch as well, and a Zro MCP entry already in the agent's config is left out of the session.
+
+```bash
+zro claude --no-web-search
+ZRO_WEB_SEARCH=0 zro codex
+```
+
 ### End-to-end encrypted prompts
 
 Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
@@ -170,7 +181,9 @@ can reach it can send requests with their own key. `--inference-url` and `--e2ee
 | [Claude Code](https://www.anthropic.com/claude-code) | `zro install claude` | Anthropic's coding agent |
 | [Codex CLI](https://developers.openai.com/codex/) | `zro install codex` | OpenAI's terminal agent |
 | [Codex App](https://developers.openai.com/codex/) | `zro install codex-app` | OpenAI's desktop app |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | `zro install dsh` | DeepSeek's plugin-based agent harness (Node 24.22.3+ or 26.13.1+) |
 | [Kilo Code](https://kilocode.ai/) | `zro install kilo` | Kilo's terminal coding agent |
+| [Nanocode](https://github.com/nanocodexyz/nanocode) | `zro install nanocode` | Rust agent on the Codex harness (macOS and Linux) |
 | [Oh My Pi](https://ohmy.ai) | `zro install omp` | Power-user terminal agent |
 | [OpenCode](https://opencode.ai) | `zro install opencode` | Open-source coding agent |
 | [OpenCode 2](https://opencode.ai) | `zro install opencode2` | OpenCode 2.0 client/server agent |
@@ -181,7 +194,7 @@ can reach it can send requests with their own key. `--inference-url` and `--e2ee
 | [Prime Agent](https://primeintellect.ai) | `zro install prime` | Prime Intellect's self-improving RLM agent |
 
 Each adapter launches the installed tool as a child process with isolated, Zro-owned
-configuration. Session files are temporary; Codex App uses a persistent Zro-owned home.
+configuration. Session files are temporary, except that Codex App and DeepSeek Harness use a persistent Zro-owned home.
 Pass native tool arguments after `--` (for example `zro oc -- --help`). The last
 tool/model pair is remembered and reopened with `zro again`.
 

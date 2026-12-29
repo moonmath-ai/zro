@@ -53,7 +53,7 @@ function buildOpenClawConfig(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   baseUrl: string,
-  mcpUrl: string,
+  mcpUrl: string | null,
 ): Record<string, unknown> {
   const next = { ...existing };
 
@@ -94,19 +94,23 @@ function buildOpenClawConfig(
 
   const mcpServers = objectAt(objectAt(next, "mcp"), "servers");
   const existingMcpServer = asPlainObject(mcpServers[PROVIDER_ID]) ?? {};
-  mcpServers[PROVIDER_ID] = {
-    ...existingMcpServer,
-    url: mcpUrl,
-    transport: "streamable-http",
-    enabled: true,
-    headers: {
-      ...(asPlainObject(existingMcpServer.headers) ?? {}),
-      Authorization: `Bearer \${${ZRO_ENV_KEY}}`
-    },
-    toolFilter: {
-      include: ["zro-web_search"]
-    }
-  };
+  if (mcpUrl === null) {
+    delete mcpServers[PROVIDER_ID];
+  } else {
+    mcpServers[PROVIDER_ID] = {
+      ...existingMcpServer,
+      url: mcpUrl,
+      transport: "streamable-http",
+      enabled: true,
+      headers: {
+        ...(asPlainObject(existingMcpServer.headers) ?? {}),
+        Authorization: `Bearer \${${ZRO_ENV_KEY}}`
+      },
+      toolFilter: {
+        include: ["zro-web_search"]
+      }
+    };
+  }
 
   return next;
 }

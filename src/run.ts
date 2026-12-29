@@ -23,9 +23,11 @@ import {
   codexAppTool,
   codexTool,
 } from "./engine/tools/codex.js";
+import { dshTool } from "./engine/tools/dsh.js";
 import { grokTool } from "./engine/tools/grok.js";
 import { hermesTool } from "./engine/tools/hermes.js";
 import { kiloTool } from "./engine/tools/kilo.js";
+import { nanocodeTool } from "./engine/tools/nanocode.js";
 import { ompTool } from "./engine/tools/omp.js";
 import { openClawTool } from "./engine/tools/openclaw.js";
 import { opencodeTool } from "./engine/tools/opencode.js";
@@ -69,9 +71,11 @@ const tools: Record<ToolId, ToolModule> = {
   claude: claudeTool,
   codex: codexTool,
   "codex-app": codexAppTool,
+  dsh: dshTool,
   grok: grokTool,
   hermes: hermesTool,
   kilo: kiloTool,
+  nanocode: nanocodeTool,
   omp: ompTool,
   openclaw: openClawTool,
   opencode: opencodeTool,
@@ -161,6 +165,7 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
       inferenceUrl: request.inferenceUrl,
       ...(request.e2ee ? { e2ee: true } : {}),
       ...(request.e2eeRootPubkey !== undefined ? { e2eeRootPubkey: request.e2eeRootPubkey } : {}),
+      ...(request.noWebSearch ? { noWebSearch: true } : {}),
     };
   }
 
@@ -174,10 +179,10 @@ async function launch(
   colors: ReturnType<typeof theme>
 ): Promise<number> {
   let inference: ReturnType<typeof resolveInference>;
-  let mcpUrl: string;
+  let mcpUrl: string | null;
   try {
     inference = resolveInference(env, request.inferenceUrl);
-    mcpUrl = resolveMcpUrl(env, inference);
+    mcpUrl = request.noWebSearch === true || env.ZRO_WEB_SEARCH === "0" ? null : resolveMcpUrl(env, inference);
   } catch (error) {
     io.stderr.write(`${messageOf(error)}\n`);
     return 1;
@@ -337,7 +342,7 @@ async function launch(
       await fs.rm(tempDir, { recursive: true, force: true });
       return 1;
     }
-    printPreview(plan, request.output, io, key.apiKey, colors, catalog.models, e2eePreviewInfo);
+    printPreview(plan, request.output, io, key.apiKey, colors, catalog.models, e2eePreviewInfo, mcpUrl === null);
     await fs.rm(tempDir, { recursive: true, force: true });
     return 0;
   }
@@ -1269,6 +1274,7 @@ function printPreview(
   colors: ReturnType<typeof theme>,
   models: readonly ZroModel[],
   e2ee?: { kid: string; upstream: string },
+  webToolsOff = false,
 ): void {
   const safeEnv = Object.fromEntries(
     Object.entries(plan.env ?? {}).map(([key, value]) => [key, redact(key, value, secret)])
@@ -1281,6 +1287,7 @@ function printPreview(
     environment: safeEnv,
     files: (plan.files ?? []).map((file) => ({ path: file.path, persistent: Boolean(file.persistent) })),
     ...(e2ee ? { e2ee } : {}),
+    ...(webToolsOff ? { webTools: "off" } : {}),
   };
   if (output === "json") {
     io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -1292,6 +1299,7 @@ function printPreview(
   if (e2ee) {
     io.stdout.write(`  E2EE     ${colors.good(e2ee.kid)} ${colors.muted(`→ ${e2ee.upstream}`)}\n`);
   }
+  if (webToolsOff) io.stdout.write(`  Web      ${colors.muted("off · no Zro web search or fetch")}\n`);
   io.stdout.write(`  Command  ${shellPreview([plan.command, ...plan.args])}\n`);
   const entries = Object.entries(safeEnv);
   if (entries.length) {

@@ -51,7 +51,7 @@ function buildHermesConfig(
   modelSpecs: readonly ZroModel[],
   selectedModel: string,
   baseUrl: string,
-  mcpUrl: string,
+  mcpUrl: string | null,
 ): Record<string, unknown> {
   const next = { ...existing };
   const providers = Array.isArray(next.custom_providers) ? [...next.custom_providers] : [];
@@ -89,21 +89,25 @@ function buildHermesConfig(
 
   const mcpServers = { ...(asPlainObject(next.mcp_servers) ?? {}) };
   const existingMcpServer = asPlainObject(mcpServers[PROVIDER_ID]) ?? {};
-  mcpServers[PROVIDER_ID] = {
-    ...existingMcpServer,
-    url: mcpUrl,
-    enabled: true,
-    headers: {
-      ...(asPlainObject(existingMcpServer.headers) ?? {}),
-      Authorization: `Bearer \${${ZRO_ENV_KEY}}`
-    },
-    tools: {
-      ...(asPlainObject(existingMcpServer.tools) ?? {}),
-      include: ["zro-web_search"],
-      resources: false,
-      prompts: false
-    }
-  };
+  if (mcpUrl === null) {
+    delete mcpServers[PROVIDER_ID];
+  } else {
+    mcpServers[PROVIDER_ID] = {
+      ...existingMcpServer,
+      url: mcpUrl,
+      enabled: true,
+      headers: {
+        ...(asPlainObject(existingMcpServer.headers) ?? {}),
+        Authorization: `Bearer \${${ZRO_ENV_KEY}}`
+      },
+      tools: {
+        ...(asPlainObject(existingMcpServer.tools) ?? {}),
+        include: ["zro-web_search"],
+        resources: false,
+        prompts: false
+      }
+    };
+  }
   next.mcp_servers = mcpServers;
 
   const existingModelConfig = asPlainObject(next.model) ?? {};

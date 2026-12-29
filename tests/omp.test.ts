@@ -172,7 +172,7 @@ auth:
         name: model.displayName,
         reasoning: true,
         thinking: { mode: "effort" },
-        input: ["text"],
+        input: model.modalities.input.includes("image") ? ["text", "image"] : ["text"],
         contextWindow: model.contextWindow,
         maxTokens: model.maxOutputTokens,
       });

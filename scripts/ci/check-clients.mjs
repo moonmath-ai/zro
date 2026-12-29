@@ -14,7 +14,7 @@ if (!apiKey || apiKey === "ci-fake-key") {
 }
 const zroBin = process.env.ZRO_BIN || "zro";
 const reportPath = process.env.ZRO_REPORT || path.resolve("artifacts/zro-models-report.json");
-const supportedHarnesses = ["claude", "codex", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
+const supportedHarnesses = ["claude", "codex", "dsh", "grok", "kilo", "nanocode", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
 const requestedHarness = process.argv[2] || "all";
 if (requestedHarness !== "all" && !supportedHarnesses.includes(requestedHarness)) {
   throw new Error(`Unknown harness ${requestedHarness}. Expected one of: ${supportedHarnesses.join(", ")}`);
@@ -64,8 +64,10 @@ try {
   const clientCommands = {
     claude: ["claude", "--version"],
     codex: ["codex", "--version"],
+    dsh: ["dsh", "--version"],
     grok: ["grok", "--version"],
     kilo: ["kilo", "--version"],
+    nanocode: ["nanocode", "--version"],
     omp: ["omp", "--version"],
     opencode: ["opencode", "--version"],
     opencode2: ["opencode2", "--version"],
@@ -257,6 +259,38 @@ try {
     passed("Oh My Pi loads every Zro model with isolated state and update checks disabled");
   }
 
+  if (harnesses.includes("dsh")) {
+    const dshConfig = run(
+      zroBin,
+      ["launch", "dsh", "--model", selectedId, "--", "--dump-config"],
+      "DeepSeek Harness composed config"
+    );
+    assert.match(dshConfig, new RegExp(`^\\s+provider: ${PROVIDER_ID}\\n\\s+model: ${escapeRegExp(selectedId)}$`, "m"));
+    for (const model of zroCatalog.models) {
+      assert.match(dshConfig, new RegExp(`^\\s+- id: ${escapeRegExp(model.id)}$`, "m"), `DeepSeek Harness omitted Zro model ${model.id}`);
+    }
+    assert.match(dshConfig, /^\s+url: https:\/\/zro\.moonmath\.ai\/mcp\/zro$/m);
+    assert.ok(!dshConfig.includes(apiKey), "DeepSeek Harness config contains the API key");
+    assert.ok(
+      dshConfig.includes(`${path.sep}zro${path.sep}sessions${path.sep}session-`),
+      "DeepSeek Harness loaded a patch outside the zro session"
+    );
+    passed("DeepSeek Harness loads every Zro model and the Zro MCP server from an isolated profile");
+  }
+
+  if (harnesses.includes("nanocode")) {
+    const nanocodeModels = run(
+      zroBin,
+      ["launch", "nanocode", "--model", selectedId, "--", "models"],
+      "Nanocode model list",
+      { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: undefined }
+    );
+    for (const model of zroCatalog.models) {
+      assert.ok(nanocodeModels.includes(model.id), `Nanocode omitted Zro model ${model.id}`);
+    }
+    passed("Nanocode lists every Zro model from an isolated home");
+  }
+
   if (harnesses.includes("pi")) {
     const piOutput = run(
       zroBin,
@@ -420,10 +454,10 @@ function readCodexAppServerConfig(model) {
   });
 }
 
-function run(command, args, label) {
+function run(command, args, label, commandEnv = env) {
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
-    env,
+    env: commandEnv,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
     timeout: 60_000
@@ -438,6 +472,10 @@ function run(command, args, label) {
     );
   }
   return result.stdout.trim();
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function firstNonEmptyLine(value) {

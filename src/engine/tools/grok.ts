@@ -34,7 +34,7 @@ function buildGrokConfig(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   baseUrl: string,
-  mcpUrl: string,
+  mcpUrl: string | null,
 ): string {
   const lines: string[] = [];
 
@@ -64,10 +64,12 @@ function buildGrokConfig(
     lines.push("");
   }
 
-  lines.push(`[mcp_servers.${PROVIDER_ID}]`);
-  lines.push(`url = ${tomlString(mcpUrl)}`);
-  lines.push(`headers = { "Authorization" = ${tomlString(`Bearer ${apiKey}`)} }`);
-  lines.push("");
+  if (mcpUrl !== null) {
+    lines.push(`[mcp_servers.${PROVIDER_ID}]`);
+    lines.push(`url = ${tomlString(mcpUrl)}`);
+    lines.push(`headers = { "Authorization" = ${tomlString(`Bearer ${apiKey}`)} }`);
+    lines.push("");
+  }
 
   return lines.join("\n");
 }

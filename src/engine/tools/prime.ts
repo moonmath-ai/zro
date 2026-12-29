@@ -50,7 +50,7 @@ export const primeTool: ToolModule = {
         {
           path: settingsPath,
           contents: jsonSerializer.stringify({
-            mcpServers: {
+            mcpServers: ctx.mcpUrl === null ? {} : {
               zro: {
                 type: "http",
                 url: ctx.mcpUrl,

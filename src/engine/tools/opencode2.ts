@@ -53,7 +53,7 @@ export function buildOpenCode2Config(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   useEnvReference = false,
-  endpoints: { baseUrl?: string; mcpUrl?: string } = {}
+  endpoints: { baseUrl?: string; mcpUrl?: string | null } = {}
 ): Record<string, unknown> {
   const next = { ...existing };
   if (typeof next.$schema !== "string") {
@@ -107,6 +107,10 @@ export function buildOpenCode2Config(
   const mcp = objectAt(next, "mcp");
   delete mcp[PROVIDER_ID];
   const servers = objectAt(mcp, "servers");
+  if (endpoints.mcpUrl === null) {
+    delete servers[PROVIDER_ID];
+    return next;
+  }
   servers[PROVIDER_ID] = {
     type: "remote",
     url: endpoints.mcpUrl ?? MCP_URL,
