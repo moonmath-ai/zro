@@ -20,6 +20,7 @@ export const TOOLS: readonly ToolDescriptor[] = [
   { id: "codex-app", name: "Codex App", hint: "OpenAI's desktop app", aliases: ["app"], executable: "codex", package: "@openai/codex@latest" },
   { id: "dsh", name: "DeepSeek Harness", hint: "DeepSeek's plugin-based agent harness", aliases: ["deepseek", "deepseek-harness"], executable: "dsh", package: "@deepseek-ai/dsh@latest" },
   { id: "kilo", name: "Kilo Code", hint: "Kilo's terminal coding agent", aliases: ["kc", "kilocode"], executable: "kilo", package: "@kilocode/cli@latest" },
+  { id: "nanocode", name: "Nanocode", hint: "Rust coding agent built on the Codex and Claude harnesses", aliases: ["nc", "nanocodex"], executable: "nanocode", installer: { url: "https://nanocode.xyz/install", binDir: ".nanocode/bin" } },
   { id: "omp", name: "Oh My Pi", hint: "Power-user terminal coding agent", aliases: ["oh-my-pi", "ohmypi"], executable: "omp", installer: { url: "https://omp.sh/install", args: ["--binary"], binDir: ".local/bin" } },
   { id: "opencode", name: "OpenCode", hint: "Open source coding agent", aliases: ["oc"], executable: "opencode", package: "opencode-ai@latest" },
   { id: "opencode2", name: "OpenCode 2", hint: "OpenCode 2.0 client/server agent", aliases: ["oc2", "opencode-v2"], executable: "opencode2", installer: { url: "https://opencode.ai/v2/install", binDir: ".opencode/bin" } },

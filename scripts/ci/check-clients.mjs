@@ -14,7 +14,7 @@ if (!apiKey || apiKey === "ci-fake-key") {
 }
 const zroBin = process.env.ZRO_BIN || "zro";
 const reportPath = process.env.ZRO_REPORT || path.resolve("artifacts/zro-models-report.json");
-const supportedHarnesses = ["claude", "codex", "dsh", "grok", "kilo", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
+const supportedHarnesses = ["claude", "codex", "dsh", "grok", "kilo", "nanocode", "omp", "opencode", "opencode2", "pi", "hermes", "openclaw", "prime"];
 const requestedHarness = process.argv[2] || "all";
 if (requestedHarness !== "all" && !supportedHarnesses.includes(requestedHarness)) {
   throw new Error(`Unknown harness ${requestedHarness}. Expected one of: ${supportedHarnesses.join(", ")}`);
@@ -67,6 +67,7 @@ try {
     dsh: ["dsh", "--version"],
     grok: ["grok", "--version"],
     kilo: ["kilo", "--version"],
+    nanocode: ["nanocode", "--version"],
     omp: ["omp", "--version"],
     opencode: ["opencode", "--version"],
     opencode2: ["opencode2", "--version"],
@@ -277,6 +278,19 @@ try {
     passed("DeepSeek Harness loads every Zro model and the Zro MCP server from an isolated profile");
   }
 
+  if (harnesses.includes("nanocode")) {
+    const nanocodeModels = run(
+      zroBin,
+      ["launch", "nanocode", "--model", selectedId, "--", "models"],
+      "Nanocode model list",
+      { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: undefined }
+    );
+    for (const model of zroCatalog.models) {
+      assert.ok(nanocodeModels.includes(model.id), `Nanocode omitted Zro model ${model.id}`);
+    }
+    passed("Nanocode lists every Zro model from an isolated home");
+  }
+
   if (harnesses.includes("pi")) {
     const piOutput = run(
       zroBin,
@@ -440,10 +454,10 @@ function readCodexAppServerConfig(model) {
   });
 }
 
-function run(command, args, label) {
+function run(command, args, label, commandEnv = env) {
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
-    env,
+    env: commandEnv,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
     timeout: 60_000

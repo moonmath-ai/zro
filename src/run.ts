@@ -27,6 +27,7 @@ import { dshTool } from "./engine/tools/dsh.js";
 import { grokTool } from "./engine/tools/grok.js";
 import { hermesTool } from "./engine/tools/hermes.js";
 import { kiloTool } from "./engine/tools/kilo.js";
+import { nanocodeTool } from "./engine/tools/nanocode.js";
 import { ompTool } from "./engine/tools/omp.js";
 import { openClawTool } from "./engine/tools/openclaw.js";
 import { opencodeTool } from "./engine/tools/opencode.js";
@@ -73,6 +74,7 @@ const tools: Record<ToolId, ToolModule> = {
   grok: grokTool,
   hermes: hermesTool,
   kilo: kiloTool,
+  nanocode: nanocodeTool,
   omp: ompTool,
   openclaw: openClawTool,
   opencode: opencodeTool,
