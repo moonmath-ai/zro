@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
 ### Added
 
 - **Nanocode support.** `zro install nanocode` (aliases `nc` and `nanocodex`) launches
@@ -17,6 +19,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   own `DSH_HOME` that keeps sessions between launches.
 - **`--no-web-search` / `ZRO_WEB_SEARCH=0`.** Launch any agent without Zro's MCP server, so it
   gets neither the web search nor the fetch tools.
+
+### Fixed
+
+- **Images in Pi and Oh My Pi.** Both now send images to the Zro models that accept them.
+- **Retired models in OpenCode and Kilo.** Their model lists no longer show Zro models that are
+  not in the live catalog. OpenCode 2 can still list them.
 
 ## [0.5.0] - 2026-12-15
 
