@@ -179,6 +179,7 @@ can reach it can send requests with their own key. `--inference-url` and `--e2ee
 | [Codex App](https://developers.openai.com/codex/) | `zro install codex-app` | OpenAI's desktop app |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | `zro install dsh` | DeepSeek's plugin-based agent harness (Node 24.22.3+ or 26.13.1+) |
 | [Kilo Code](https://kilocode.ai/) | `zro install kilo` | Kilo's terminal coding agent |
+| [Nanocode](https://github.com/nanocodexyz/nanocode) | `zro install nanocode` | Rust agent on the Codex harness (macOS and Linux) |
 | [Oh My Pi](https://ohmy.ai) | `zro install omp` | Power-user terminal agent |
 | [OpenCode](https://opencode.ai) | `zro install opencode` | Open-source coding agent |
 | [OpenCode 2](https://opencode.ai) | `zro install opencode2` | OpenCode 2.0 client/server agent |

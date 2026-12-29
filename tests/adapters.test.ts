@@ -5,6 +5,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { claudeTool } from "../src/engine/tools/claude.js";
 import { codexAppTool, codexTool } from "../src/engine/tools/codex.js";
+import { nanocodeTool } from "../src/engine/tools/nanocode.js";
 import { dshTool } from "../src/engine/tools/dsh.js";
 import { grokTool } from "../src/engine/tools/grok.js";
 import { hermesTool } from "../src/engine/tools/hermes.js";
@@ -31,6 +32,7 @@ const allTools: readonly ToolModule[] = [
   grokTool,
   hermesTool,
   kiloTool,
+  nanocodeTool,
   ompTool,
   openClawTool,
   opencodeTool,
@@ -43,6 +45,7 @@ const adapters = [
   ["codex", "codex"],
   ["codex-app", "codex"],
   ["dsh", "dsh"],
+  ["nanocode", "nanocode"],
   ["hermes", "hermes"],
   ["openclaw", "openclaw"],
   ["opencode", "opencode"],

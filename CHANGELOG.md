@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Nanocode support.** `zro install nanocode` (aliases `nc` and `nanocodex`) launches
+  Nanocode's Codex harness with Zro models and MCP, in a temporary `NANOCODE_HOME`. Zro's web
+  tools need a Nanocode build with MCP support, which its installer does not ship yet.
 - **DeepSeek Harness support.** `zro install dsh` (aliases `deepseek` and
   `deepseek-harness`) launches the DeepSeek Harness web profile with Zro models and MCP, in its
   own `DSH_HOME` that keeps sessions between launches.
