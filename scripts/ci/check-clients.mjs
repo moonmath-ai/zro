@@ -282,7 +282,8 @@ try {
     const nanocodeModels = run(
       zroBin,
       ["launch", "nanocode", "--model", selectedId, "--", "models"],
-      "Nanocode model list"
+      "Nanocode model list",
+      { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: undefined }
     );
     for (const model of zroCatalog.models) {
       assert.ok(nanocodeModels.includes(model.id), `Nanocode omitted Zro model ${model.id}`);
@@ -453,10 +454,10 @@ function readCodexAppServerConfig(model) {
   });
 }
 
-function run(command, args, label) {
+function run(command, args, label, commandEnv = env) {
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
-    env,
+    env: commandEnv,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
     timeout: 60_000
