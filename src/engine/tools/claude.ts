@@ -43,7 +43,8 @@ export const claudeTool: ToolModule = {
         claudeModelId(ctx.model, claudeSpecFor(ctx.model, ctx.models), sessionBudget),
         "--managed-settings",
         buildClaudeManagedSettingsArg(ctx.models, aliasPlan),
-        ...(ctx.noAuth && !ctx.mcpUrl ? [] : ["--mcp-config", mcpConfigPath]),
+        "--mcp-config",
+        mcpConfigPath,
         "--settings",
         settingsPath,
         ...ctx.extraArgs
@@ -64,19 +65,21 @@ export const claudeTool: ToolModule = {
         DO_NOT_TRACK: "1"
       },
       files: [
-        ...(ctx.noAuth && !ctx.mcpUrl ? [] : [{
+        {
           path: mcpConfigPath,
           contents: jsonSerializer.stringify({
-            mcpServers: {
+            mcpServers: ctx.mcpUrl === null ? {} : {
               zro: {
                 type: "http",
                 url: ctx.mcpUrl,
-                ...(ctx.noAuth ? {} : { headers: { Authorization: `Bearer ${ctx.apiKey}` } })
+                headers: {
+                  Authorization: `Bearer ${ctx.apiKey}`
+                }
               }
             }
           }),
           persistent: true
-        }]),
+        },
         {
           path: settingsPath,
           contents: jsonSerializer.stringify({

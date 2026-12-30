@@ -184,25 +184,21 @@ describe("the direct command language", () => {
 });
 
 describe("alternate inference endpoint arguments", () => {
-  it("parses inference URL overrides and no-auth mode", () => {
+  it("parses inference URL overrides", () => {
     expect(parseArgs([
       "claude",
       "--inference-url",
       "https://gateway.example/v1/",
-      "--no-auth",
     ])).toMatchObject({
       command: "launch",
       tool: "claude",
       inferenceUrl: "https://gateway.example",
-      noAuth: true,
     });
     expect(parseArgs([
       "models",
-      "--no-auth",
       "--inference-url=https://gateway.example/v1",
     ])).toMatchObject({
       command: "models",
-      noAuth: true,
       inferenceUrl: "https://gateway.example",
     });
   });
@@ -228,6 +224,12 @@ describe("E2EE arguments and proxy command", () => {
       e2ee: true,
       e2eeRootPubkey: "root456",
     });
+  });
+
+  it("parses --no-web-search on tool launch and again", () => {
+    expect(parseArgs(["codex", "--no-web-search"])).toMatchObject({ command: "launch", tool: "codex", noWebSearch: true });
+    expect(parseArgs(["again", "--no-web-search"])).toMatchObject({ command: "again", noWebSearch: true });
+    expect(parseArgs(["codex"])).not.toHaveProperty("noWebSearch");
   });
 
   it("parses proxy command options and rejects invalid ports or extra args", () => {

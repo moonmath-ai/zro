@@ -101,7 +101,7 @@ export const kiloTool: ToolModule = {
     const userKiloRoot = path.join(userConfigHome, "kilo");
     const existing = await readKiloConfig(userKiloRoot);
     const safeConfig = sanitizeKiloConfig(existing);
-    const overlay = buildKiloConfigOverlay(ctx.model, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl, ctx.noAuth);
+    const overlay = buildKiloConfigOverlay(ctx.model, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl);
     const userFiles = await collectSafeUserAssets(userKiloRoot, kiloConfigRoot);
 
     return {
@@ -150,8 +150,7 @@ export function buildKiloConfigOverlay(
   model: string,
   modelSpecs: readonly ZroModel[],
   baseUrl = BASE_URL,
-  mcpUrl = MCP_URL,
-  noAuth = false,
+  mcpUrl: string | null = MCP_URL,
 ): Record<string, unknown> {
   const models = Object.fromEntries(modelSpecs.map((spec) => [
     spec.id,
@@ -182,14 +181,17 @@ export function buildKiloConfigOverlay(
           apiKey: `{env:${ZRO_ENV_KEY}}`,
         },
         models,
+        whitelist: Object.keys(models),
       },
     },
-    ...(noAuth && !mcpUrl ? {} : {
+    ...(mcpUrl === null ? {} : {
       mcp: {
         [PROVIDER_ID]: {
           type: "remote",
           url: mcpUrl,
-          ...(noAuth ? {} : { headers: { Authorization: `Bearer {env:${ZRO_ENV_KEY}}` } }),
+          headers: {
+            Authorization: `Bearer {env:${ZRO_ENV_KEY}}`,
+          },
           enabled: true,
           oauth: false,
         },

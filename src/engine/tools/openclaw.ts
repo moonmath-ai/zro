@@ -14,7 +14,7 @@ export const openClawTool: ToolModule = {
     const tempHome = path.join(ctx.tempDir, "home");
     const filePath = path.join(tempHome, ".openclaw", "openclaw.json");
     const existing = await readConfig(path.join(ctx.homeDir, ".openclaw", "openclaw.json"), json5Serializer);
-    const nextConfig = buildOpenClawConfig(existing, ctx.apiKey, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl, ctx.noAuth);
+    const nextConfig = buildOpenClawConfig(existing, ctx.apiKey, ctx.models, ctx.inferenceBaseUrl, ctx.mcpUrl);
     objectAt(objectAt(objectAt(nextConfig, "agents"), "defaults"), "model").primary = `${PROVIDER_ID}/${ctx.model}`;
     return {
       tool: "openclaw",
@@ -53,8 +53,7 @@ function buildOpenClawConfig(
   apiKey: string,
   modelSpecs: readonly ZroModel[],
   baseUrl: string,
-  mcpUrl: string,
-  noAuth: boolean,
+  mcpUrl: string | null,
 ): Record<string, unknown> {
   const next = { ...existing };
 
@@ -93,22 +92,19 @@ function buildOpenClawConfig(
     models: providerModels
   };
 
-  if (noAuth && !mcpUrl) {
-    const mcp = asPlainObject(next.mcp);
-    const mcpServers = asPlainObject(mcp?.servers);
-    if (mcpServers) delete mcpServers[PROVIDER_ID];
+  const mcpServers = objectAt(objectAt(next, "mcp"), "servers");
+  const existingMcpServer = asPlainObject(mcpServers[PROVIDER_ID]) ?? {};
+  if (mcpUrl === null) {
+    delete mcpServers[PROVIDER_ID];
   } else {
-    const mcpServers = objectAt(objectAt(next, "mcp"), "servers");
-    const existingMcpServer = asPlainObject(mcpServers[PROVIDER_ID]) ?? {};
-    const { Authorization: _staleAuthorization, ...existingHeaders } = asPlainObject(existingMcpServer.headers) ?? {};
     mcpServers[PROVIDER_ID] = {
       ...existingMcpServer,
       url: mcpUrl,
       transport: "streamable-http",
       enabled: true,
       headers: {
-        ...existingHeaders,
-        ...(noAuth ? {} : { Authorization: `Bearer \${${ZRO_ENV_KEY}}` })
+        ...(asPlainObject(existingMcpServer.headers) ?? {}),
+        Authorization: `Bearer \${${ZRO_ENV_KEY}}`
       },
       toolFilter: {
         include: ["zro-web_search"]

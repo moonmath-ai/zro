@@ -62,6 +62,7 @@ export function parseArgs(argv: string[]): CliRequest {
       aliases: parsed.aliases,
       ...endpointOptions(parsed),
       ...e2eeOptions(parsed),
+      ...(parsed.noWebSearch ? { noWebSearch: true } : {}),
     };
   }
   if (command === "feedback") {
@@ -89,10 +90,10 @@ interface ParsedOptions {
   model?: string;
   apiKey?: string;
   inferenceUrl?: string;
-  noAuth?: boolean;
   e2ee?: boolean;
   e2eeRootPubkey?: string;
   localJudge?: boolean;
+  noWebSearch?: boolean;
   dryRun: boolean;
   install?: boolean;
   output: OutputMode;
@@ -153,16 +154,16 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
       );
       continue;
     }
-    if (value === "--no-auth") {
-      result.noAuth = true;
-      continue;
-    }
     if (value === "--e2ee") {
       result.e2ee = true;
       continue;
     }
     if (value === "--local-judge") {
       result.localJudge = true;
+      continue;
+    }
+    if (value === "--no-web-search") {
+      result.noWebSearch = true;
       continue;
     }
     if (value === "--e2ee-root-pubkey") {
@@ -257,10 +258,9 @@ function requiredValue(argv: string[], index: number, option: string): string {
   return value;
 }
 
-function endpointOptions(options: ParsedOptions): Pick<ParsedOptions, "inferenceUrl" | "noAuth"> {
+function endpointOptions(options: ParsedOptions): Pick<ParsedOptions, "inferenceUrl"> {
   return {
     ...(options.inferenceUrl ? { inferenceUrl: options.inferenceUrl } : {}),
-    ...(options.noAuth ? { noAuth: true } : {}),
   };
 }
 

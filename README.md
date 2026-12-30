@@ -77,47 +77,43 @@ zro logout                   # remove the stored login
   Codex App keeps its own copy under `~/.config/zro/codex-app/.env`; `zro logout` removes both.
 - The credential is verified against the inference API before any launch.
 
-### Alternate inference URL and no-auth mode
+### Alternate inference URL
 
-Point inference at another OpenAI-compatible gateway with `--inference-url` or
-`ZRO_INFERENCE_URL`. A root URL or one ending in `/v1` both work; trailing slashes are
-normalized.
+Point `zro` at a dedicated Zro gateway or another OpenAI-compatible gateway with
+`--inference-url` or `ZRO_INFERENCE_URL`. Either a root URL or one ending in `/v1` works;
+trailing slashes are normalized. Use `https://` for non-localhost URLs so API keys are
+never sent in cleartext.
 
 ```bash
 zro claude --inference-url https://gateway.example
 ZRO_INFERENCE_URL=https://gateway.example zro codex
+zro models --inference-url https://gateway.example
+zro status --inference-url https://gateway.example
 ```
 
-Precedence is `--inference-url` > `ZRO_INFERENCE_URL` > `ZRO_ENDPOINT_ROOT` >
-`https://zro.moonmath.ai`. The override only changes inference traffic; login, the
-authenticated catalog, feedback, and MCP stay on `ZRO_AUTH_URL` / `ZRO_ENDPOINT_ROOT`.
+Sign in once with `zro login` (or set `ZRO_API_KEY`) — your regular Zro API key works
+directly on dedicated Zro gateways, and you can pass a gateway-specific key via
+`ZRO_API_KEY` when targeting another compatible endpoint. When `--inference-url` or
+`ZRO_INFERENCE_URL` is set (`--inference-url` takes precedence):
 
-For an inference endpoint with no authentication and no Zro account, add `--no-auth` or
-set `ZRO_NO_AUTH=1`. No-auth mode requires an explicit `--inference-url` or
-`ZRO_INFERENCE_URL`.
+- Inference requests, model listing (`zro models`), API key verification, and MCP tool
+  requests all go to the configured gateway.
+- `zro models` shows only the models served by that gateway.
+- `zro status --inference-url` checks authentication and reachability against that gateway.
+- `zro login` and `zro feedback` continue to use `https://zro.moonmath.ai`.
+
+### Web tools
+
+Every launch adds Zro's MCP server, which gives the agent web search and fetch tools billed per
+call. Add `--no-web-search` (or set `ZRO_WEB_SEARCH=0`) to launch without it; this turns off
+fetch as well, and a Zro MCP entry already in the agent's config is left out of the session.
 
 ```bash
-zro claude --no-auth --inference-url https://gateway.example
-zro models --no-auth --inference-url https://gateway.example
-ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example zro status
+zro claude --no-web-search
+ZRO_WEB_SEARCH=0 zro codex
 ```
 
-In no-auth mode the CLI skips login and API-key checks, sends no `Authorization`
-headers, and uses a fixed non-secret placeholder key only where an agent requires a
-non-empty value. Public model metadata comes from the main webapp
-(`/api/cli/models/public`) and is intersected with the gateway's live `/v1/models`
-list, so `zro models` only shows models the gateway can serve. That metadata is cached
-separately at `~/.cache/zro/model-catalog-public.json`. The Zro MCP server is omitted
-from every agent config unless `ZRO_MCP_URL` points at one that also needs no
-authentication, such as a dedicated gateway's `/mcp/zro`; it is then configured
-without credentials. `zro feedback` is unavailable in this mode.
-
-```bash
-ZRO_NO_AUTH=1 ZRO_INFERENCE_URL=https://gateway.example \
-  ZRO_MCP_URL=https://gateway.example/mcp/zro zro claude
-```
-
-### End-to-end encrypted prompts (beta)
+### End-to-end encrypted prompts
 
 Your prompts are encrypted on your machine and decrypted only on Zro's GPU nodes. Completions
 are encrypted on the GPU nodes and decrypted only on your machine. Gateways and load balancers
@@ -184,8 +180,8 @@ zro claude --local-judge
 - **Opt-in only.** Without `--local-judge`, behavior is unchanged. It is supported only for
   Claude Code and cannot be combined with `--e2ee`.
 - **Paid plans only.** Each `--local-judge` launch checks the signed-in account with Zro
-  before using or downloading the model. Free accounts, pre-paid/no-auth setups, and accounts
-  without a paid subscription keep using the gateway judge.
+  before using or downloading the model. Free accounts, accounts without a paid
+  subscription, and custom `--inference-url` gateways keep using the gateway judge.
 - **First-run setup.** On first use, zro verifies the machine has a supported GPU (Apple
   Silicon/CoreML or an NVIDIA GPU), installs an isolated runtime under
   `~/.cache/zro/classifier/runtime/`, and downloads the classifier files into
@@ -206,7 +202,9 @@ zro claude --local-judge
 | [Claude Code](https://www.anthropic.com/claude-code) | `zro install claude` | Anthropic's coding agent |
 | [Codex CLI](https://developers.openai.com/codex/) | `zro install codex` | OpenAI's terminal agent |
 | [Codex App](https://developers.openai.com/codex/) | `zro install codex-app` | OpenAI's desktop app |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | `zro install dsh` | DeepSeek's plugin-based agent harness (Node 24.22.3+ or 26.13.1+) |
 | [Kilo Code](https://kilocode.ai/) | `zro install kilo` | Kilo's terminal coding agent |
+| [Nanocode](https://github.com/nanocodexyz/nanocode) | `zro install nanocode` | Rust agent on the Codex harness (macOS and Linux) |
 | [Oh My Pi](https://ohmy.ai) | `zro install omp` | Power-user terminal agent |
 | [OpenCode](https://opencode.ai) | `zro install opencode` | Open-source coding agent |
 | [OpenCode 2](https://opencode.ai) | `zro install opencode2` | OpenCode 2.0 client/server agent |
@@ -217,7 +215,7 @@ zro claude --local-judge
 | [Prime Agent](https://primeintellect.ai) | `zro install prime` | Prime Intellect's self-improving RLM agent |
 
 Each adapter launches the installed tool as a child process with isolated, Zro-owned
-configuration. Session files are temporary; Codex App uses a persistent Zro-owned home.
+configuration. Session files are temporary, except that Codex App and DeepSeek Harness use a persistent Zro-owned home.
 Pass native tool arguments after `--` (for example `zro oc -- --help`). The last
 tool/model pair is remembered and reopened with `zro again`.
 
@@ -238,8 +236,8 @@ zro install claude@2.1.105  # pin an agent version
 zro feedback                # send feedback to the Zro team
 zro claude --dry-run        # secret-safe session preview
 zro codex --json            # machine-readable preview
-zro claude --no-auth --inference-url https://gateway.example
-                            # launch against a no-auth inference endpoint
+zro claude --inference-url https://gateway.example
+                            # launch against an alternate inference gateway
 ```
 
 ---

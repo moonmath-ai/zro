@@ -24,8 +24,8 @@ export type CliRequest =
       output: OutputMode;
     }
   | { command: "logout"; output: OutputMode }
-  | { command: "status"; output: OutputMode; inferenceUrl?: string; noAuth?: boolean }
-  | { command: "models"; output: OutputMode; inferenceUrl?: string; noAuth?: boolean }
+  | { command: "status"; output: OutputMode; inferenceUrl?: string }
+  | { command: "models"; output: OutputMode; inferenceUrl?: string }
   | { command: "install"; tool?: string; upgrade: boolean; version?: string }
   | {
       command: "again";
@@ -33,9 +33,9 @@ export type CliRequest =
       output: OutputMode;
       aliases?: Record<string, string>;
       inferenceUrl?: string;
-      noAuth?: boolean;
       e2ee?: boolean;
       e2eeRootPubkey?: string;
+      noWebSearch?: boolean;
     }
   | {
       command: "proxy";
@@ -50,7 +50,6 @@ export type CliRequest =
       message?: string;
       output: OutputMode;
       inferenceUrl?: string;
-      noAuth?: boolean;
     }
   | {
       command: "launch";
@@ -63,10 +62,10 @@ export type CliRequest =
       extraArgs: string[];
       aliases?: Record<string, string>;
       inferenceUrl?: string;
-      noAuth?: boolean;
       e2ee?: boolean;
       e2eeRootPubkey?: string;
       localJudge?: boolean;
+      noWebSearch?: boolean;
     };
 
 export interface Preferences {

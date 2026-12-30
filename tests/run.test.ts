@@ -280,7 +280,6 @@ describe("zro experience", () => {
       inferenceRoot: "https://zro.moonmath.ai",
       inferenceBaseUrl: "https://zro.moonmath.ai/v1",
       mcpUrl: "https://zro.moonmath.ai/mcp/zro",
-      noAuth: false,
       env: {},
       model: "kimi-k3",
       models,
@@ -320,7 +319,6 @@ describe("zro experience", () => {
       inferenceRoot: "https://zro.moonmath.ai",
       inferenceBaseUrl: "https://zro.moonmath.ai/v1",
       mcpUrl: "https://zro.moonmath.ai/mcp/zro",
-      noAuth: false,
       env: {},
       model: "anthropic.injected",
       models,
@@ -354,7 +352,6 @@ describe("zro experience", () => {
       inferenceRoot: "https://zro.moonmath.ai",
       inferenceBaseUrl: "https://zro.moonmath.ai/v1",
       mcpUrl: "https://zro.moonmath.ai/mcp/zro",
-      noAuth: false,
       env: {},
       model: "kimi-k3",
       models: TIER_MODELS,
@@ -423,7 +420,6 @@ describe("zro experience", () => {
       inferenceRoot: "https://zro.moonmath.ai",
       inferenceBaseUrl: "https://zro.moonmath.ai/v1",
       mcpUrl: "https://zro.moonmath.ai/mcp/zro",
-      noAuth: false,
       env: {},
       model: "uncatalogued-model",
       models: [],
@@ -663,6 +659,7 @@ describe("zro experience", () => {
     const result = JSON.parse(await streamText(stdout));
     expect(result.connected).toBe(true);
     expect(result.credentialSource).toBe("environment");
+    expect(result.inferenceUrl).toBeNull();
     expect(result.accountStatus).toBe("available");
     expect(result.account.billing.usagePacks.remaining).toBe(15);
     expect(result.account.activity30d.totalTokens).toBe(1250);
@@ -872,6 +869,234 @@ describe("zro experience", () => {
     expect(code).toBe(1);
     expect(await streamText(stderr)).toContain("Could not send feedback (HTTP 500)");
   });
+
+  it("launches against a custom inference URL with a dedicated API key and routes MCP there", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-custom-launch-"));
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const calls: Array<{ url: string; authorization: string | null }> = [];
+    let mcpPath = "";
+
+    const code = await run(["claude", "--inference-url", "https://gateway.example/v1"], {
+      ...io(home, stdout),
+      stderr,
+      env: { ZRO_API_KEY: "sk-dedicated-secret" },
+      fetch: async (input, init) => {
+        const url = String(input);
+        calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+        if (url === "https://zro.moonmath.ai/api/cli/models/public") {
+          return Response.json(TEST_CATALOG_RESPONSE);
+        }
+        if (url === "https://gateway.example/v1/models") {
+          return Response.json({ data: [{ id: "zro/kimi-k3" }] });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      },
+      spawn: fakeExitSpawn((command, args, options) => {
+        expect(command).toBe("claude");
+        expect(options.env.ANTHROPIC_BASE_URL).toBe("https://gateway.example");
+        expect(options.env.ANTHROPIC_AUTH_TOKEN).toBe("sk-dedicated-secret");
+        mcpPath = args[args.indexOf("--mcp-config") + 1];
+      }),
+    });
+
+    expect(code).toBe(0);
+    expect(await streamText(stderr)).toBe("");
+    expect(calls).toEqual([
+      { url: "https://zro.moonmath.ai/api/cli/models/public", authorization: null },
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-dedicated-secret" },
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-dedicated-secret" },
+    ]);
+    const mcpConfig = JSON.parse(await fs.readFile(mcpPath, "utf8"));
+    expect(mcpConfig.mcpServers.zro.url).toBe("https://gateway.example/mcp/zro");
+    expect(mcpConfig.mcpServers.zro.headers.Authorization).toBe("Bearer sk-dedicated-secret");
+  });
+
+  it("lists intersected gateway models for zro models --inference-url with an API key", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-custom-models-"));
+    const stdout = new PassThrough();
+    const calls: Array<{ url: string; authorization: string | null }> = [];
+
+    const code = await run(["models", "--inference-url", "https://gateway.example", "--json"], {
+      ...io(home, stdout),
+      env: { ZRO_API_KEY: "sk-dedicated-models" },
+      fetch: async (input, init) => {
+        const url = String(input);
+        calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+        if (url === "https://zro.moonmath.ai/api/cli/models/public") {
+          return Response.json(TEST_CATALOG_RESPONSE);
+        }
+        if (url === "https://gateway.example/v1/models") {
+          return Response.json({ data: [{ id: "zro/kimi-k3" }] });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      },
+    });
+
+    expect(code).toBe(0);
+    expect(calls).toEqual([
+      { url: "https://zro.moonmath.ai/api/cli/models/public", authorization: null },
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-dedicated-models" },
+    ]);
+    const catalog = JSON.parse(await streamText(stdout));
+    expect(catalog.source).toBe("remote");
+    expect(catalog.default).toBe("kimi-k3");
+    expect(catalog.models.map((model: { id: string }) => model.id)).toEqual(["kimi-k3"]);
+  });
+
+  it("probes the custom inference gateway in status instead of calling /api/cli/status", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-custom-status-"));
+    const jsonStdout = new PassThrough();
+    const humanStdout = new PassThrough();
+    const rejectedStdout = new PassThrough();
+    const unreachableJsonStdout = new PassThrough();
+    const unreachableHumanStdout = new PassThrough();
+    const networkFailJsonStdout = new PassThrough();
+    const calls: Array<{ url: string; authorization: string | null }> = [];
+    const mainCachePath = path.join(home, ".cache", "zro", "model-catalog.json");
+    const publicCachePath = path.join(home, ".cache", "zro", "model-catalog-public.json");
+    await fs.mkdir(path.dirname(mainCachePath), { recursive: true });
+    await fs.writeFile(mainCachePath, JSON.stringify(dynamicCatalogResponse()));
+    await fs.writeFile(publicCachePath, JSON.stringify(dynamicCatalogResponse()));
+
+    const okFetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+      if (url === "https://gateway.example/v1/models") {
+        return Response.json({ data: [{ id: "zro/kimi-k3" }] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    };
+
+    const jsonCode = await run(["status", "--inference-url", "https://gateway.example", "--json"], {
+      ...io(home, jsonStdout),
+      env: { ZRO_API_KEY: "sk-dedicated-status" },
+      fetch: okFetch,
+    });
+    expect(jsonCode).toBe(0);
+    expect(JSON.parse(await streamText(jsonStdout))).toMatchObject({
+      connected: true,
+      credentialSource: "environment",
+      inferenceUrl: "https://gateway.example",
+      accountStatus: "unavailable",
+      account: null,
+    });
+
+    const humanCode = await run(["status", "--inference-url", "https://gateway.example"], {
+      ...io(home, humanStdout),
+      env: { ZRO_API_KEY: "sk-dedicated-status" },
+      fetch: okFetch,
+    });
+    expect(humanCode).toBe(0);
+    const humanOutput = await streamText(humanStdout);
+    expect(humanOutput).toContain("environment");
+    expect(humanOutput).toContain("https://gateway.example");
+    expect(humanOutput).not.toContain("API key rejected");
+
+    const rejectedCode = await run(["status", "--inference-url", "https://gateway.example", "--json"], {
+      ...io(home, rejectedStdout),
+      env: { ZRO_API_KEY: "sk-bad-dedicated" },
+      fetch: async (input, init) => {
+        const url = String(input);
+        calls.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
+        if (url === "https://gateway.example/v1/models") {
+          return new Response(null, { status: 401 });
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      },
+    });
+    expect(rejectedCode).toBe(0);
+    expect(JSON.parse(await streamText(rejectedStdout))).toMatchObject({
+      connected: false,
+      credentialSource: "environment",
+      inferenceUrl: "https://gateway.example",
+      accountStatus: "rejected",
+      account: null,
+    });
+    await expect(fs.stat(publicCachePath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(fs.stat(mainCachePath)).resolves.toBeTruthy();
+
+    const unreachableJsonCode = await run(["status", "--inference-url", "https://gateway.example", "--json"], {
+      ...io(home, unreachableJsonStdout),
+      env: { ZRO_API_KEY: "sk-dedicated-status" },
+      fetch: async () => new Response(null, { status: 404 }),
+    });
+    expect(unreachableJsonCode).toBe(0);
+    expect(JSON.parse(await streamText(unreachableJsonStdout))).toMatchObject({
+      connected: false,
+      credentialSource: "environment",
+      inferenceUrl: "https://gateway.example",
+      accountStatus: "unreachable",
+      account: null,
+    });
+
+    const unreachableHumanCode = await run(["status", "--inference-url", "https://gateway.example"], {
+      ...io(home, unreachableHumanStdout),
+      env: { ZRO_API_KEY: "sk-dedicated-status" },
+      fetch: async () => new Response(null, { status: 404 }),
+    });
+    expect(unreachableHumanCode).toBe(0);
+    const unreachableOutput = await streamText(unreachableHumanStdout);
+    expect(unreachableOutput).toContain("Gateway unreachable (HTTP 404)");
+    expect(unreachableOutput).toContain("https://gateway.example");
+    expect(unreachableOutput).not.toContain("◆");
+    expect(unreachableOutput).not.toContain("Details unavailable");
+
+    const networkFailCode = await run(["status", "--inference-url", "https://gateway.example", "--json"], {
+      ...io(home, networkFailJsonStdout),
+      env: { ZRO_API_KEY: "sk-dedicated-status" },
+      fetch: async () => { throw new Error("ECONNREFUSED"); },
+    });
+    expect(networkFailCode).toBe(0);
+    expect(JSON.parse(await streamText(networkFailJsonStdout))).toMatchObject({
+      connected: false,
+      inferenceUrl: "https://gateway.example",
+      accountStatus: "unreachable",
+      account: null,
+    });
+
+    expect(calls).toEqual([
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-dedicated-status" },
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-dedicated-status" },
+      { url: "https://gateway.example/v1/models", authorization: "Bearer sk-bad-dedicated" },
+    ]);
+  });
+
+  it("names the rejecting custom gateway on auth failure and explains feedback uses the main control plane", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-custom-errors-"));
+
+    const modelsStderr = new PassThrough();
+    const modelsCode = await run(["models", "--inference-url", "https://gateway.example"], {
+      ...io(home, new PassThrough()),
+      stderr: modelsStderr,
+      env: { ZRO_API_KEY: "sk-bad-gateway" },
+      fetch: async (input) => {
+        if (String(input) === "https://zro.moonmath.ai/api/cli/models/public") {
+          return Response.json(TEST_CATALOG_RESPONSE);
+        }
+        return new Response(null, { status: 401 });
+      },
+    });
+    expect(modelsCode).toBe(1);
+    expect(await streamText(modelsStderr)).toContain(
+      "Authentication failed: https://gateway.example rejected the API key (HTTP 401).",
+    );
+
+    const feedbackStderr = new PassThrough();
+    const feedbackCode = await run(["feedback", "hello", "--inference-url", "https://gateway.example"], {
+      ...io(home, new PassThrough()),
+      stderr: feedbackStderr,
+      env: { ZRO_API_KEY: "sk-non-main" },
+      fetch: async (input) => {
+        expect(String(input)).toBe("https://zro.moonmath.ai/api/cli/feedback");
+        return new Response(null, { status: 401 });
+      },
+    });
+    expect(feedbackCode).toBe(1);
+    const feedbackError = await streamText(feedbackStderr);
+    expect(feedbackError).toContain("HTTP 401");
+    expect(feedbackError).toContain("feedback is sent to https://zro.moonmath.ai");
+  });
 });
 
 describe("local judge launch integration", () => {
@@ -1057,6 +1282,36 @@ describe("local judge launch integration", () => {
     expect(created).toBe(false);
     expect(baseUrl).toBe(ENDPOINT_ROOT);
     expect(await streamText(stderr)).toContain("Local judge is available on paid plans");
+  });
+
+  it("never sends a custom gateway's key to Zro for the paid-plan check", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-gateway-"));
+    const stderr = new PassThrough();
+    const origins = new Set<string>();
+    let baseUrl = "";
+    const code = await run(["claude", "--local-judge", "--inference-url", "https://gateway.example"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      env: { ZRO_API_KEY: "sk-dedicated-secret" },
+      fetch: async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (new Headers(init?.headers).get("authorization")) origins.add(new URL(url).origin);
+        if (url === "https://gateway.example/v1/models") {
+          return Response.json({ data: [{ id: "zro/kimi-k3" }] });
+        }
+        return Response.json(TEST_CATALOG_RESPONSE);
+      },
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toBe("https://gateway.example");
+    expect([...origins]).toEqual(["https://gateway.example"]);
+    expect(await streamText(stderr)).toContain("Local judge is not available with a custom inference URL");
   });
 
   it("downloads the model with progress before launching the local judge", async () => {
