@@ -11,6 +11,7 @@ const SAFE_PATH = /^[A-Za-z0-9._/-]+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 /** Becomes a directory name or a command argument: never "." or "..", never an option. */
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const EXACT_PACKAGE = /^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9][A-Za-z0-9._+!-]*$/;
 const RUNTIME_DIR = "runtime";
 const REQUEST_TIMEOUT_MS = 30 * 60 * 1000;
 const RUNTIME_LOCK_STALE_MS = 60 * 60 * 1000;
@@ -118,7 +119,7 @@ function parseGrant(value: unknown, platform: string): ClassifierGrant {
   if (typeof runtime.id !== "string" || !SAFE_NAME.test(runtime.id) ||
       typeof runtime.python !== "string" || !SAFE_NAME.test(runtime.python) ||
       !Array.isArray(runtime.packages) ||
-      !runtime.packages.every((item) => typeof item === "string" && /^[A-Za-z0-9]/.test(item)) ||
+      !runtime.packages.every((item) => typeof item === "string" && EXACT_PACKAGE.test(item)) ||
       (runtime.extraIndexUrl !== undefined &&
         (typeof runtime.extraIndexUrl !== "string" || !/^https:\/\//.test(runtime.extraIndexUrl))) ||
       !isRecord(uv) || !isRecord(uv.urls)) {
@@ -564,6 +565,7 @@ async function installRuntime(options: {
         "install",
         "--python",
         pythonPath,
+        "--no-deps",
         "--only-binary",
         ":all:",
         ...(options.runtime.extraIndexUrl ? ["--extra-index-url", options.runtime.extraIndexUrl] : []),
@@ -573,6 +575,16 @@ async function installRuntime(options: {
     );
     if (install.code !== 0) {
       throw new ClassifierSetupError("runtime_install_failed", `Could not install the local judge dependencies: ${install.stderr.trim()}`);
+    }
+    // --no-deps installs only what the index lists, so make sure the list is complete.
+    const check = await runCommand(
+      options.spawnPiped,
+      uvPath,
+      ["pip", "check", "--python", pythonPath],
+      { cwd: runtimeDir, env: uvEnv },
+    );
+    if (check.code !== 0) {
+      throw new ClassifierSetupError("runtime_install_failed", `The local judge package list is incomplete: ${check.stderr.trim()}`);
     }
     await fs.access(pythonPath).catch(() => {
       throw new ClassifierSetupError("runtime_install_failed", "The local judge runtime is missing its Python.");

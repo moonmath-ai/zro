@@ -21,7 +21,7 @@ class FakeChild extends EventEmitter {
   stdin = new PassThrough();
 }
 
-function fakeRuntimeSpawn(): { spawnPiped: PipedSpawn; calls: string[][] } {
+function fakeRuntimeSpawn(exitCode: (args: string[]) => number = () => 0): { spawnPiped: PipedSpawn; calls: string[][] } {
   const calls: string[][] = [];
   const spawnPiped: PipedSpawn = ((command: string, args: string[]) => {
     calls.push([command, ...args]);
@@ -37,7 +37,7 @@ function fakeRuntimeSpawn(): { spawnPiped: PipedSpawn; calls: string[][] } {
           await fs.mkdir(path.join(runtimeDir, "venv", "bin"), { recursive: true });
           await fs.writeFile(path.join(runtimeDir, "venv", "bin", "python"), "fake-python");
         }
-        child.emit("exit", 0, null);
+        child.emit("exit", exitCode(args), null);
       } catch (error) {
         child.emit("error", error);
       }
@@ -167,7 +167,9 @@ describe("local judge first-run setup", () => {
     expect(progress.some((line) => line.includes("installing runtime"))).toBe(true);
     expect(runtime.calls.some((call) => call[0] === "tar")).toBe(true);
     expect(runtime.calls.find((call) => call[1] === "venv")).toContain("only-managed");
-    expect(runtime.calls.some((call) => call[1] === "pip" && call.includes("coremltools==9.0"))).toBe(true);
+    const install = runtime.calls.find((call) => call[1] === "pip" && call[2] === "install");
+    expect(install).toContain("coremltools==9.0");
+    expect(install).toContain("--no-deps");
     expect(world.fetched.every((url) => !url.includes("hf-secret"))).toBe(true);
 
     const secondFetch: string[] = [];
@@ -200,6 +202,10 @@ describe("local judge first-run setup", () => {
     ["a current-directory version", { version: "." }],
     ["a version that is the runtime directory", { version: "Runtime" }],
     ["a package that is a command option", { runtime: { packages: ["--index-url=https://evil.test"] } }],
+    ["a package without a version", { runtime: { packages: ["coremltools==9.0", "numpy"] } }],
+    ["a package with a version range", { runtime: { packages: ["numpy>=2.5"] } }],
+    ["a package with a wildcard version", { runtime: { packages: ["numpy==2.*"] } }],
+    ["a package from a URL", { runtime: { packages: ["numpy @ https://evil.test/numpy.whl"] } }],
     ["a Python version that is a command option", { runtime: { python: "--no-config" } }],
   ])("rejects %s without touching the cache", async (_name, change: { version?: string; runtime?: object }) => {
     const world = await setupWorld();
@@ -254,6 +260,21 @@ describe("local judge first-run setup", () => {
     const prepared = await prepare();
     expect(await fs.readFile(prepared.python!, "utf8")).toBe("fake-python");
     await expect(fs.access(lock)).rejects.toThrow();
+  });
+
+  it("does not keep a runtime whose package list is missing a dependency", async () => {
+    const world = await setupWorld();
+    await expect(prepareLocalJudge({
+      root: "https://control.test",
+      apiKey: "sk-paid",
+      platformInfo: platformInfo({}),
+      env: {},
+      homeDir: world.home,
+      fetch: world.fetch,
+      spawnPiped: fakeRuntimeSpawn((args) => (args[1] === "check" ? 1 : 0)).spawnPiped,
+    })).rejects.toMatchObject({ code: "runtime_install_failed" });
+    const runtimes = path.join(world.home, ".cache", "zro", "classifier", "runtime");
+    expect(await fs.readdir(runtimes)).toEqual([]);
   });
 
   it("replaces the old model when a new version is released, but only once the new one is in place", async () => {
