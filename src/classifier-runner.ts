@@ -3,6 +3,7 @@ import json
 import math
 import os
 import platform
+import shutil
 import sys
 
 
@@ -84,28 +85,32 @@ class CoreMlBackend:
         if hasattr(self.tokenizer, "no_padding"):
             self.tokenizer.no_padding()
         self.loaded = {}
-        smallest = self.models[0]
-        self._load(smallest[0], smallest[1])
+        for length, path in self.models:
+            self.loaded[length] = ct.models.CompiledMLModel(self._compiled(path), compute_units=self.compute_units)
         warm = self.tokenizer.encode("warmup", add_special_tokens=True).ids
         self._predict(warm)
 
-    def _load(self, length, path):
-        if length not in self.loaded:
-            self.loaded[length] = self.ct.models.MLModel(path, compute_units=self.compute_units)
-        return self.loaded[length]
+    def _compiled(self, path):
+        # macOS remembers its slow GPU preparation only for a compiled model that stays in one place.
+        compiled = os.path.splitext(path)[0] + ".mlmodelc"
+        if not os.path.isdir(compiled):
+            partial = "%s.%d.mlmodelc" % (compiled, os.getpid())
+            self.ct.models.utils.compile_model(path, partial)
+            try:
+                os.rename(partial, compiled)
+            except OSError:
+                # Another zro finished first.
+                shutil.rmtree(partial, ignore_errors=True)
+        return compiled
 
     def _ids(self, text):
         return list(self.tokenizer.encode(text, add_special_tokens=True).ids)
 
     def _predict(self, ids):
-        length, path = None, None
-        for candidate_length, candidate_path in self.models:
-            if len(ids) <= candidate_length:
-                length, path = candidate_length, candidate_path
-                break
+        length = next((length for length, _ in self.models if len(ids) <= length), None)
         if length is None:
             raise ValueError("input_too_long")
-        model = self._load(length, path)
+        model = self.loaded[length]
         padded = ids + [self.pad_id] * (length - len(ids))
         mask = [1] * len(ids) + [0] * (length - len(ids))
         inputs = {

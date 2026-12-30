@@ -409,7 +409,14 @@ async function launch(
             ? (line) => io.stderr.write(`${line}\n`)
             : undefined,
         });
-        await classifier.waitReady();
+        const slowStart = setTimeout(() => {
+          io.stderr.write("Local judge: loading the model (the first run can take a minute)...\n");
+        }, 3_000);
+        try {
+          await classifier.waitReady();
+        } finally {
+          clearTimeout(slowStart);
+        }
         localJudgeProxy = await startJudgeProxy({
           upstream: inference.root,
           classifier,
