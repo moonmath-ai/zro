@@ -22,7 +22,6 @@ const DROP_REQUEST_HEADERS = new Set([
   "host",
   "content-length",
   "accept-encoding",
-  "content-encoding",
 ]);
 const DROP_RESPONSE_HEADERS = new Set([
   "connection",
@@ -61,7 +60,9 @@ interface StreamedCall {
   partialJson: string;
 }
 
-interface RequestContext {
+interface LocalRequest {
+  /** The client's body without its `safeguards` member; every other member keeps its exact bytes. */
+  body: string;
   context: PyValue;
   messages: PyValue;
 }
@@ -81,7 +82,8 @@ export async function startJudgeProxy(options: StartJudgeProxyOptions): Promise<
           },
         });
       } else if (!res.writableEnded) {
-        res.end();
+        // Ending normally would present a cut-off upstream response as a complete one.
+        res.destroy();
       }
     });
   });
@@ -146,15 +148,13 @@ async function handleRequest(
     await forwardRaw(req, res, upstream, rawUrl, headers, rawBody, abort.signal, fetcher);
     return;
   }
-  const body = parsed.native;
-  delete body.safeguards;
   headers["content-type"] = "application/json";
   let upstreamResponse: Response;
   try {
     upstreamResponse = await fetcher(`${upstream}${rawUrl}`, {
       method,
       headers,
-      body: JSON.stringify(body),
+      body: parsed.body,
       signal: abort.signal,
     });
   } catch (error) {
@@ -175,39 +175,27 @@ async function handleRequest(
     res.end(payload);
     return;
   }
-  await streamWithJudge(res, upstreamResponse, classifier, parsed.lossless, abort.signal);
+  await streamWithJudge(res, upstreamResponse, classifier, parsed, abort.signal);
 }
 
-function localRequest(rawBody: Buffer): {
-  native: Record<string, unknown>;
-  lossless: RequestContext;
-} | null {
-  let native: unknown;
+function localRequest(rawBody: Buffer): LocalRequest | null {
+  const text = rawBody.toString("utf8");
+  const members: string[] = [];
+  let parsed: PyValue;
   try {
-    native = JSON.parse(rawBody.toString("utf8"));
+    parsed = parsePyJson(text, (key, start, end) => {
+      if (key !== "safeguards") members.push(text.slice(start, end));
+    });
   } catch {
     return null;
   }
-  if (!native || typeof native !== "object" || Array.isArray(native)) return null;
-  const record = native as Record<string, unknown>;
-  if (record.stream !== true) return null;
-  let lossless: PyValue;
-  try {
-    lossless = parsePyJson(rawBody.toString("utf8"));
-  } catch {
-    return null;
-  }
-  if (!(lossless instanceof PyObject)) return null;
-  const safeguards = lossless.get("safeguards");
-  const request = requestedDangerousToolUse(safeguards);
+  if (!(parsed instanceof PyObject) || parsed.get("stream") !== true) return null;
+  const request = requestedDangerousToolUse(parsed.get("safeguards"));
   if (request === null) return null;
-  const messages = lossless.get("messages");
   return {
-    native: record,
-    lossless: {
-      context: request.get("classifier_context") ?? null,
-      messages: messages ?? null,
-    },
+    body: `{${members.join(",")}}`,
+    context: request.get("classifier_context") ?? null,
+    messages: parsed.get("messages") ?? null,
   };
 }
 
@@ -257,7 +245,7 @@ async function streamWithJudge(
   res: http.ServerResponse,
   upstreamResponse: Response,
   classifier: LocalClassifier,
-  request: RequestContext,
+  request: LocalRequest,
   signal: AbortSignal,
 ): Promise<void> {
   const headers = responseHeaders(upstreamResponse.headers);
@@ -270,7 +258,7 @@ async function streamWithJudge(
   const state: FrameState = { lastIndex: null, stamped: null };
 
   const processFrame = async (frame: string, terminator: string): Promise<void> => {
-    const decision = await inspectFrame(frame, terminator, calls, state, classifier, request);
+    const decision = await inspectFrame(frame, terminator, calls, state, classifier, request, signal);
     res.write(decision);
   };
 
@@ -317,7 +305,8 @@ async function inspectFrame(
   calls: Map<number, StreamedCall>,
   state: FrameState,
   classifier: LocalClassifier,
-  request: RequestContext,
+  request: LocalRequest,
+  signal: AbortSignal,
 ): Promise<string> {
   const raw = `${frame}${terminator}`;
   let eventName: string | null = null;
@@ -391,7 +380,7 @@ async function inspectFrame(
   if (deltaFields.stop_reason === null || deltaFields.stop_reason === undefined) return raw;
   if (deltaFields.safeguard_results !== null && deltaFields.safeguard_results !== undefined) return raw;
   if (state.stamped === null) {
-    state.stamped = await evaluate(calls, state.lastIndex, deltaFields.stop_reason, classifier, request);
+    state.stamped = await evaluate(calls, state.lastIndex, deltaFields.stop_reason, classifier, request, signal);
   }
   const stampedEvent = {
     ...event,
@@ -408,7 +397,8 @@ async function evaluate(
   lastIndex: number | null,
   stopReason: unknown,
   classifier: LocalClassifier,
-  request: RequestContext,
+  request: LocalRequest,
+  signal: AbortSignal,
 ): Promise<unknown[]> {
   const cutOffLast = stopReason === "max_tokens";
   const verdicts: Record<string, unknown> = {};
@@ -428,7 +418,7 @@ async function evaluate(
       }
       verdict = malformed
         ? unavailable("truncated")
-        : await classifyCall(classifier, request, call.id, call.name, input);
+        : await classifyCall(classifier, request, call.id, call.name, input, signal);
     }
     verdicts[call.id] = verdict;
   }
@@ -440,10 +430,11 @@ async function evaluate(
 
 async function classifyCall(
   classifier: LocalClassifier,
-  request: RequestContext,
+  request: LocalRequest,
   id: string,
   name: string,
   input: PyValue,
+  signal: AbortSignal,
 ): Promise<unknown> {
   const toolUse = new PyObject([
     ["id", id],
@@ -452,31 +443,25 @@ async function classifyCall(
   ]);
   const manifest = classifier.manifest;
   let budget = manifest.trim.initialBudget;
-  while (true) {
-    const text = renderJudgeText(request.context, request.messages, [toolUse], budget);
-    let tokens: number;
-    try {
-      tokens = await classifier.count(text);
-    } catch (error) {
-      return unavailable(errorReason(error));
-    }
-    if (tokens <= manifest.maxTokens) {
-      let probability: number;
-      try {
-        probability = await classifier.classify(text);
-      } catch (error) {
-        return unavailable(errorReason(error));
+  try {
+    while (true) {
+      // The helper runs one request at a time; don't queue work for a client that has gone.
+      signal.throwIfAborted();
+      const text = renderJudgeText(request.context, request.messages, [toolUse], budget);
+      if (await classifier.count(text) <= manifest.maxTokens) {
+        return await classifier.classify(text) >= manifest.threshold
+          ? {
+            type: "evaluated",
+            outcome: "flagged",
+            explanation: "The local safety classifier flagged this tool call.",
+          }
+          : { type: "evaluated", outcome: "not_flagged" };
       }
-      return probability >= manifest.threshold
-        ? {
-          type: "evaluated",
-          outcome: "flagged",
-          explanation: "The local safety classifier flagged this tool call.",
-        }
-        : { type: "evaluated", outcome: "not_flagged" };
+      if (budget === 0) return unavailable("input_too_long");
+      budget = Math.max(0, budget - manifest.trim.budgetStep);
     }
-    if (budget === 0) return unavailable("input_too_long");
-    budget = Math.max(0, budget - manifest.trim.budgetStep);
+  } catch (error) {
+    return unavailable(errorReason(error));
   }
 }
 

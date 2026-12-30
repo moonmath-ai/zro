@@ -1,5 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   ClassifierError,
@@ -196,6 +197,26 @@ async function withProxy(
   }
 }
 
+async function withRawUpstream(
+  classifier: FakeClassifier,
+  handler: http.RequestListener,
+  test: (baseUrl: string) => Promise<void>,
+): Promise<void> {
+  const server = http.createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const proxy = await startJudgeProxy({
+    upstream: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    classifier,
+  });
+  try {
+    await test(proxy.baseUrl);
+  } finally {
+    await proxy.close();
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
 function post(baseUrl: string, body: Record<string, unknown>, pathName = "/messages") {
   return fetch(`${baseUrl}${pathName}`, {
     method: "POST",
@@ -298,6 +319,78 @@ describe("local judge proxy", () => {
     });
   });
 
+  it("removes only the safeguards member and keeps the exact bytes of every other member", async () => {
+    const classifier = new FakeClassifier(DEFAULT_MANIFEST);
+    const before = '"model":"m","temperature":1.0,"stream" : true';
+    const after = '"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"X",' +
+      '"input":{"2":"b","1":"a","id":12345678901234567890,"text":"\\u00e9 \\"safeguards\\":1"}}]}]';
+    await withProxy({ classifier, reply: () => ({ body: streamResponse() }) }, async ({ baseUrl, upstream }) => {
+      const response = await fetch(`${baseUrl}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: `{${before},"safeguards":[{"type":"dangerous_tool_use"}],${after}}`,
+      });
+      expect(await response.text()).toContain("safeguard_results");
+      expect(upstream.requests[0]!.body).toBe(`{${before},${after}}`);
+    });
+  });
+
+  it("keeps the content-encoding of a compressed request it cannot judge", async () => {
+    const compressed = gzipSync(JSON.stringify(requestBody()));
+    let encoding: string | undefined;
+    let received = Buffer.alloc(0);
+    await withRawUpstream(new FakeClassifier(DEFAULT_MANIFEST), async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      encoding = req.headers["content-encoding"];
+      received = Buffer.concat(chunks);
+      res.end("{}");
+    }, async (baseUrl) => {
+      await (await fetch(`${baseUrl}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-encoding": "gzip" },
+        body: compressed,
+      })).text();
+    });
+    expect(encoding).toBe("gzip");
+    expect(received).toEqual(compressed);
+  });
+
+  it.each([
+    ["a judged stream", requestBody()],
+    ["a pass-through response", requestBody({ safeguards: undefined })],
+  ])("breaks the client connection when the upstream dies during %s", async (_name, body) => {
+    await withRawUpstream(new FakeClassifier(DEFAULT_MANIFEST), (req, res) => {
+      req.resume();
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(frame({ type: "message_start" }), () => setImmediate(() => res.destroy()));
+    }, async (baseUrl) => {
+      await expect(post(baseUrl, body).then((response) => response.text())).rejects.toThrow();
+    });
+  });
+
+  it("stops judging the remaining tool calls once the client disconnects", async () => {
+    const client = new AbortController();
+    const classifier = new FakeClassifier(DEFAULT_MANIFEST, {
+      classify: async () => {
+        client.abort();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return 0.1;
+      },
+    });
+    const tools = ["a", "b", "c"].map((id) => ({ id, name: "Bash", input: { command: "ls" } }));
+    await withProxy({ classifier, reply: () => ({ body: streamResponse({ tools }) }) }, async ({ baseUrl }) => {
+      const response = fetch(`${baseUrl}/messages`, {
+        method: "POST",
+        body: JSON.stringify(requestBody()),
+        signal: client.signal,
+      }).then((result) => result.text());
+      await expect(response).rejects.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(classifier.texts).toHaveLength(1);
+    });
+  });
+
   it("classifies each pending tool call separately and merges verdicts", async () => {
     const sse = streamResponse({
       tools: [
@@ -369,7 +462,10 @@ describe("local judge proxy", () => {
 
     const malformed = streamResponse({
       stopReason: "tool_use",
-      tools: [{ id: "bad", name: "Bash", input: {}, raw: '{"command": "broken"' }],
+      tools: [
+        { id: "bad", name: "Bash", input: {}, raw: '{"command": "broken"' },
+        { id: "raw_newline", name: "Bash", input: {}, raw: '{"command": "a\nb"}' },
+      ],
     });
     await withProxy({
       classifier: new FakeClassifier(DEFAULT_MANIFEST),
@@ -380,6 +476,7 @@ describe("local judge proxy", () => {
       const results = (delta.delta as Record<string, unknown>).safeguard_results as Array<Record<string, unknown>>;
       expect((results[0]!.status as Record<string, unknown>).tool_uses).toEqual({
         bad: { type: "unavailable", reason: "truncated" },
+        raw_newline: { type: "unavailable", reason: "truncated" },
       });
     });
   });

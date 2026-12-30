@@ -104,6 +104,13 @@ describe("judge prompt renderer", () => {
     ])))).toBe(`${CLASSIFIER_SYSTEM_PROMPT}\n\n${expected}`);
   });
 
+  it("renders an overflowing float as Python does and rejects what Python's JSON parser rejects", () => {
+    expect(pyJson(parsePyJson("[1e400, -1e400]"))).toBe("[Infinity, -Infinity]");
+    for (const invalid of ['"a\nb"', '"a\u0001b"', "\u00a01", "\ufeff{}"]) {
+      expect(() => parsePyJson(invalid)).toThrow(SyntaxError);
+    }
+  });
+
   it("handles missing context and git state like the upstream renderer", () => {
     expect(renderClassifierContext(null)).toBe("{}");
     expect(renderClassifierContext(parsePyJson('{"platform":"macos","x":1}'))).toBe('{"platform": "macos"}');

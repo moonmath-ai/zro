@@ -64,13 +64,17 @@ export class PyArray {
 
 export type PyValue = null | boolean | string | PyNumber | PyArray | PyObject;
 
-export function parsePyJson(text: string): PyValue {
+/** `onRootMember` receives the source range of each `"key": value` member of a root object. */
+export function parsePyJson(
+  text: string,
+  onRootMember?: (key: string, start: number, end: number) => void,
+): PyValue {
   let index = 0;
   const fail = (): never => {
     throw new SyntaxError(`Invalid JSON at position ${index}`);
   };
   const skip = () => {
-    while (index < text.length && /\s/.test(text[index]!)) index += 1;
+    while (index < text.length && " \t\n\r".includes(text[index]!)) index += 1;
   };
   const parseString = (): string => {
     if (text[index] !== '"') fail();
@@ -81,6 +85,7 @@ export function parsePyJson(text: string): PyValue {
       index += 1;
       if (ch === '"') return result;
       if (ch !== "\\") {
+        if (ch < " ") fail();
         result += ch;
         continue;
       }
@@ -107,7 +112,7 @@ export function parsePyJson(text: string): PyValue {
     }
     return fail();
   };
-  const parseValue = (): PyValue => {
+  const parseValue = (onMember?: typeof onRootMember): PyValue => {
     skip();
     const ch = text[index];
     if (ch === undefined) return fail();
@@ -122,11 +127,13 @@ export function parsePyJson(text: string): PyValue {
       }
       while (true) {
         skip();
+        const start = index;
         const key = parseString();
         skip();
         if (text[index] !== ":") fail();
         index += 1;
         const value = parseValue();
+        onMember?.(key, start, index);
         const existing = entries.find(([name]) => name === key);
         if (existing) existing[1] = value;
         else entries.push([key, value]);
@@ -171,7 +178,7 @@ export function parsePyJson(text: string): PyValue {
     index += match[0].length;
     return new PyNumber(match[0], /[.eE]/.test(match[0]));
   };
-  const value = parseValue();
+  const value = parseValue(onRootMember);
   skip();
   if (index !== text.length) fail();
   return value;
@@ -213,7 +220,7 @@ function formatPyNumber(number: PyNumber): string {
     }
   }
   const value = Number(number.raw);
-  if (!Number.isFinite(value)) return number.raw;
+  if (!Number.isFinite(value)) return value > 0 ? "Infinity" : "-Infinity";
   if (Object.is(value, -0)) return "-0.0";
   return formatPyFloat(value);
 }
