@@ -39,7 +39,7 @@ describe("Nanocode adapter", () => {
     ]);
   });
 
-  it("writes no MCP server when web tools are off", async () => {
+  it("writes no MCP server when Zro tools are off", async () => {
     const plan = await nanocodeTool.launch(context({ mcpUrl: null }));
 
     expect(plan.files).toEqual([]);

@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Document reading in Hermes and OpenClaw.** Both can now use Zro's `read_document` tool, which
+  returns a PDF, Office, OpenDocument, RTF, EPUB, or CSV file at a public URL as Markdown. Other
+  agents get it from the gateway without updating.
+- **`--no-zro-tools` / `ZRO_TOOLS=0`.** Launch any agent without Zro's MCP server, so it gets none
+  of Zro's tools.
+
+### Changed
+
+- **`--no-web-search` / `ZRO_WEB_SEARCH=0` keep the document tool.** They now turn off only web
+  search and fetch. Use `--no-zro-tools` to turn off everything, as they did in 0.5.1.
+
 ## [0.5.1] - 2026-12-29
 
 ### Added

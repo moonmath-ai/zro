@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { constants, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -219,6 +220,31 @@ describe("zro experience", () => {
     );
     expect(preferences).toMatchObject({ lastTool: "codex", lastModel: "glm-5.3" });
     await expect(fs.stat(sessionHome)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each([
+    ["no flag", [], {}, "https://zro.moonmath.ai/mcp/zro"],
+    ["--no-web-search", ["--no-web-search"], {}, "https://zro.moonmath.ai/mcp/zro/documents"],
+    ["ZRO_WEB_SEARCH=0", [], { ZRO_WEB_SEARCH: "0" }, "https://zro.moonmath.ai/mcp/zro/documents"],
+    ["--no-zro-tools", ["--no-zro-tools"], {}, undefined],
+    ["ZRO_TOOLS=0", [], { ZRO_TOOLS: "0" }, undefined],
+    ["both flags", ["--no-web-search", "--no-zro-tools"], {}, undefined],
+  ] as const)("gives the agent the right Zro tools with %s", async (_label, flags, extraEnv, mcpUrl) => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-tools-"));
+    let config = "";
+    const code = await run(["codex", "-m", "glm-5.3", ...flags], {
+      ...io(home, new PassThrough()),
+      env: { ZRO_API_KEY: "sk-new-secret", ...extraEnv },
+      fetch: async (input) => Response.json(
+        String(input).endsWith("/api/cli/models") ? TEST_CATALOG_RESPONSE : { data: [] },
+      ),
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        config = readFileSync(path.join(String(options.env.CODEX_HOME), "config.toml"), "utf8");
+      }),
+    });
+
+    expect(code).toBe(0);
+    expect(config.match(/\[mcp_servers\.zro\]\nurl = "(.*)"/)?.[1]).toBe(mcpUrl);
   });
 
   it("does not launch an agent when the API rejects the key", async () => {

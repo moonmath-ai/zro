@@ -57,7 +57,7 @@ describe("DeepSeek Harness config", () => {
     ]);
   });
 
-  it("honors gateway endpoints and omits MCP when web tools are off", () => {
+  it("honors gateway endpoints and omits MCP when Zro tools are off", () => {
     const text = buildDshPatch("glm-5.3", TEST_MODELS, {
       baseUrl: "https://gateway.example/v1",
       mcpUrl: null,

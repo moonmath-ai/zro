@@ -69,4 +69,12 @@ describe("inference endpoints", () => {
     expect(resolveMcpUrl(authEnv, defaultInference)).toBe("https://auth.example/mcp/zro");
     expect(resolveMcpUrl({})).toBe("https://zro.moonmath.ai/mcp/zro");
   });
+
+  it("points at the documents-only MCP address when web search is off", () => {
+    expect(resolveMcpUrl({}, undefined, true)).toBe("https://zro.moonmath.ai/mcp/zro/documents");
+    expect(resolveMcpUrl({}, resolveInference({}, "https://gateway.example"), true))
+      .toBe("https://gateway.example/mcp/zro/documents");
+    expect(resolveMcpUrl({ ZRO_MCP_URL: "https://custom-mcp.example/mcp/" }, undefined, true))
+      .toBe("https://custom-mcp.example/mcp/documents");
+  });
 });

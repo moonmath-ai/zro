@@ -157,6 +157,7 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
       ...(request.e2ee ? { e2ee: true } : {}),
       ...(request.e2eeRootPubkey !== undefined ? { e2eeRootPubkey: request.e2eeRootPubkey } : {}),
       ...(request.noWebSearch ? { noWebSearch: true } : {}),
+      ...(request.noZroTools ? { noZroTools: true } : {}),
     };
   }
 
@@ -171,9 +172,11 @@ async function launch(
 ): Promise<number> {
   let inference: ReturnType<typeof resolveInference>;
   let mcpUrl: string | null;
+  const zroToolsOff = request.noZroTools === true || env.ZRO_TOOLS === "0";
+  const webToolsOff = request.noWebSearch === true || env.ZRO_WEB_SEARCH === "0";
   try {
     inference = resolveInference(env, request.inferenceUrl);
-    mcpUrl = request.noWebSearch === true || env.ZRO_WEB_SEARCH === "0" ? null : resolveMcpUrl(env, inference);
+    mcpUrl = zroToolsOff ? null : resolveMcpUrl(env, inference, webToolsOff);
   } catch (error) {
     io.stderr.write(`${messageOf(error)}\n`);
     return 1;
@@ -333,7 +336,7 @@ async function launch(
       await fs.rm(tempDir, { recursive: true, force: true });
       return 1;
     }
-    printPreview(plan, request.output, io, key.apiKey, colors, catalog.models, e2eePreviewInfo, mcpUrl === null);
+    printPreview(plan, request.output, io, key.apiKey, colors, catalog.models, e2eePreviewInfo, zroToolsOff ? "all" : webToolsOff ? "web" : undefined);
     await fs.rm(tempDir, { recursive: true, force: true });
     return 0;
   }
@@ -1265,7 +1268,7 @@ function printPreview(
   colors: ReturnType<typeof theme>,
   models: readonly ZroModel[],
   e2ee?: { kid: string; upstream: string },
-  webToolsOff = false,
+  toolsOff?: "all" | "web",
 ): void {
   const safeEnv = Object.fromEntries(
     Object.entries(plan.env ?? {}).map(([key, value]) => [key, redact(key, value, secret)])
@@ -1278,7 +1281,8 @@ function printPreview(
     environment: safeEnv,
     files: (plan.files ?? []).map((file) => ({ path: file.path, persistent: Boolean(file.persistent) })),
     ...(e2ee ? { e2ee } : {}),
-    ...(webToolsOff ? { webTools: "off" } : {}),
+    ...(toolsOff ? { webTools: "off" } : {}),
+    ...(toolsOff === "all" ? { zroTools: "off" } : {}),
   };
   if (output === "json") {
     io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -1290,7 +1294,8 @@ function printPreview(
   if (e2ee) {
     io.stdout.write(`  E2EE     ${colors.good(e2ee.kid)} ${colors.muted(`→ ${e2ee.upstream}`)}\n`);
   }
-  if (webToolsOff) io.stdout.write(`  Web      ${colors.muted("off · no Zro web search or fetch")}\n`);
+  if (toolsOff === "web") io.stdout.write(`  Web      ${colors.muted("off · no Zro web search or fetch")}\n`);
+  if (toolsOff === "all") io.stdout.write(`  MCP      ${colors.muted("off · no Zro tools")}\n`);
   io.stdout.write(`  Command  ${shellPreview([plan.command, ...plan.args])}\n`);
   const entries = Object.entries(safeEnv);
   if (entries.length) {

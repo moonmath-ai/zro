@@ -53,8 +53,14 @@ export function isCustomInferenceRoot(
   return normalized !== defaultRoot && normalized !== resolveControlPlaneRoot(env);
 }
 
-export function resolveMcpUrl(env: NodeJS.ProcessEnv, inference?: ResolvedInference): string {
-  if (env.ZRO_MCP_URL) return env.ZRO_MCP_URL;
+export function resolveMcpUrl(
+  env: NodeJS.ProcessEnv,
+  inference?: ResolvedInference,
+  documentsOnly = false,
+): string {
   const root = inference?.isOverride ? inference.root : resolveControlPlaneRoot(env);
-  return `${root}/mcp/zro`;
+  const url = env.ZRO_MCP_URL || `${root}/mcp/zro`;
+  // The gateway drops the web tools at this address, since agents have no common way to hide a tool.
+  // A gateway without it answers 404, so web search stays off there too.
+  return documentsOnly ? `${url.replace(/\/+$/, "")}/documents` : url;
 }

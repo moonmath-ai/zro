@@ -60,7 +60,9 @@ ${colors.strong("Inference endpoint")}
   ZRO_INFERENCE_URL          Default inference gateway root (flag wins)
   ZRO_E2EE=1                 Enable E2EE on every launch (flag wins)
   zro claude --no-web-search Launch without Zro's web search and fetch tools
+  zro claude --no-zro-tools  Launch without any Zro tools, documents included
   ZRO_WEB_SEARCH=0           Leave out Zro's web search and fetch tools on every launch
+  ZRO_TOOLS=0                Leave out all Zro tools on every launch
   ZRO_E2EE_ROOT_PUBKEY       Pinned base64url Ed25519 root pubkey for manifest verification
 
 ${colors.strong("Tools")}

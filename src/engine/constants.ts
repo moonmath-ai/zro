@@ -2,6 +2,8 @@ export const DEFAULT_ENDPOINT_ROOT = "https://zro.moonmath.ai";
 export const ENDPOINT_ROOT = DEFAULT_ENDPOINT_ROOT;
 export const BASE_URL = `${DEFAULT_ENDPOINT_ROOT}/v1`;
 export const MCP_URL = `${DEFAULT_ENDPOINT_ROOT}/mcp/zro`;
+/** Zro MCP tools allowed in agents whose config lists tools by name; the others get every tool. */
+export const MCP_TOOL_ALLOWLIST: readonly string[] = ["zro-web_search", "zro-read_document"];
 export const ZRO_ENV_KEY = "ZRO_API_KEY";
 export const PROVIDER_ID = "zro";
 export const PROVIDER_NAME = "Zro";
