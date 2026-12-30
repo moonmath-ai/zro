@@ -139,6 +139,7 @@ class ClassifierProcess implements LocalClassifier {
       });
     } catch (error) {
       this.fail(error instanceof Error ? error : new Error(String(error)));
+      await this.close();
       throw error;
     }
     this.child = child;
@@ -156,6 +157,9 @@ class ClassifierProcess implements LocalClassifier {
         if (line.trim()) this.options.debug?.(`classifier: ${line.trim()}`);
       }
     });
+    // A helper that dies mid-write surfaces as EPIPE here; unhandled, it would take down zro and
+    // the Claude Code session with it.
+    child.stdin.on("error", (error) => this.fail(error));
     child.once("error", (error) => this.fail(error));
     child.once("exit", (code, signal) => {
       if (this.state === "ready" || this.state === "starting") {

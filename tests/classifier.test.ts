@@ -154,6 +154,26 @@ describe("local classifier process", () => {
     expect(children[0]!.killed).toBe(true);
   });
 
+  it("fails pending requests instead of crashing when the helper's stdin breaks", async () => {
+    const { spawn, children } = spawning((child) => {
+      child.stdout.write(`${JSON.stringify({ type: "ready", backend: "coreml" })}\n`);
+    });
+    const dir = await manifestDir();
+    const classifier = await startLocalClassifier({
+      directory: dir,
+      manifest: await loadClassifierManifest(dir),
+      env: {},
+      platform: "linux",
+      spawnPiped: spawn,
+    });
+    await classifier.waitReady(500);
+    const pending = classifier.classify("prompt");
+    children[0]!.stdin.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    await expect(pending).rejects.toMatchObject({ code: "error" });
+    expect(classifier.isReady()).toBe(false);
+    await classifier.close();
+  });
+
   it("times out readiness and pending requests", async () => {
     const { spawn } = spawning(() => {
       // Never answers.
