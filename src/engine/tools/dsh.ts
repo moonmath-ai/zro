@@ -92,7 +92,7 @@ export function buildDshPatch(
     }
   ];
 
-  // null means the launch turned Zro's web tools off.
+  // null means the launch turned Zro's tools off.
   if (options.mcpUrl !== null) {
     const authorization = new YAML.Scalar(`"Bearer " + process.env.${ZRO_ENV_KEY}`);
     authorization.tag = "!!js";

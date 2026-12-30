@@ -102,15 +102,20 @@ directly on dedicated Zro gateways, and you can pass a gateway-specific key via
 - `zro status --inference-url` checks authentication and reachability against that gateway.
 - `zro login` and `zro feedback` continue to use `https://zro.moonmath.ai`.
 
-### Web tools
+### Zro tools
 
-Every launch adds Zro's MCP server, which gives the agent web search and fetch tools billed per
-call. Add `--no-web-search` (or set `ZRO_WEB_SEARCH=0`) to launch without it; this turns off
-fetch as well, and a Zro MCP entry already in the agent's config is left out of the session.
+Every launch adds Zro's MCP server, which gives the agent web search, fetch, and document tools
+billed per call. The document tool reads a PDF, Office, OpenDocument, RTF, EPUB, or CSV file from a
+public URL as Markdown. Hermes and OpenClaw get web search and documents, without fetch.
+
+| Flag | On every launch | Turns off |
+| --- | --- | --- |
+| `--no-web-search` | `ZRO_WEB_SEARCH=0` | Web search and fetch. The document tool stays. |
+| `--no-zro-tools` | `ZRO_TOOLS=0` | Every Zro tool. A Zro MCP entry already in the agent's config is left out of the session too. |
 
 ```bash
 zro claude --no-web-search
-ZRO_WEB_SEARCH=0 zro codex
+ZRO_TOOLS=0 zro codex
 ```
 
 ### End-to-end encrypted prompts

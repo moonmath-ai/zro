@@ -11,7 +11,7 @@ export interface LaunchContext {
   apiKeySource: ApiKeySource;
   inferenceRoot: string;
   inferenceBaseUrl: string;
-  /** null when the launch opted out of Zro's web tools (`--no-web-search`). */
+  /** null when the launch opted out of Zro's tools (`--no-zro-tools`). */
   mcpUrl: string | null;
   /** Inference goes through this launch's local E2EE proxy. */
   e2ee?: boolean;

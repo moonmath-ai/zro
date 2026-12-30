@@ -29,6 +29,7 @@ export type CliRequest =
       e2ee?: boolean;
       e2eeRootPubkey?: string;
       noWebSearch?: boolean;
+      noZroTools?: boolean;
     }
   | {
       command: "proxy";
@@ -58,6 +59,7 @@ export type CliRequest =
       e2ee?: boolean;
       e2eeRootPubkey?: string;
       noWebSearch?: boolean;
+      noZroTools?: boolean;
     };
 
 export interface Preferences {

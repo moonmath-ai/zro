@@ -1,5 +1,5 @@
 import path from "node:path";
-import { PROVIDER_ID, ZRO_ENV_KEY, type ZroModel } from "../constants.js";
+import { MCP_TOOL_ALLOWLIST, PROVIDER_ID, ZRO_ENV_KEY, type ZroModel } from "../constants.js";
 import { readConfig } from "../files.js";
 import { json5Serializer } from "../serializers.js";
 import type { ToolModule } from "../types.js";
@@ -107,7 +107,7 @@ function buildOpenClawConfig(
         Authorization: `Bearer \${${ZRO_ENV_KEY}}`
       },
       toolFilter: {
-        include: ["zro-web_search"]
+        include: [...MCP_TOOL_ALLOWLIST]
       }
     };
   }

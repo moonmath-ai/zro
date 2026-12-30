@@ -120,9 +120,11 @@ describe("tool adapters", () => {
   );
 
   it.each([
-    ["--no-web-search", ["pi", "--no-web-search", "--json"], {}],
-    ["ZRO_WEB_SEARCH=0", ["pi", "--json"], { ZRO_WEB_SEARCH: "0" }],
-  ] as const)("turns web tools off with %s and says so in the preview", async (_label, argv, extraEnv) => {
+    ["--no-web-search", ["pi", "--no-web-search", "--json"], {}, undefined],
+    ["ZRO_WEB_SEARCH=0", ["pi", "--json"], { ZRO_WEB_SEARCH: "0" }, undefined],
+    ["--no-zro-tools", ["pi", "--no-zro-tools", "--json"], {}, "off"],
+    ["ZRO_TOOLS=0", ["pi", "--json"], { ZRO_TOOLS: "0" }, "off"],
+  ] as const)("shows what %s turns off in the preview", async (_label, argv, extraEnv, zroTools) => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-no-web-run-"));
     const stdout = new PassThrough();
     const code = await run([...argv], {
@@ -137,10 +139,40 @@ describe("tool adapters", () => {
     });
 
     expect(code).toBe(0);
-    const plan = JSON.parse(await streamText(stdout)) as { args: string[]; webTools?: string };
+    const plan = JSON.parse(await streamText(stdout)) as { args: string[]; webTools?: string; zroTools?: string };
     expect(plan.webTools).toBe("off");
-    expect(plan.args).not.toContain("--extension");
+    expect(plan.zroTools).toBe(zroTools);
+    expect(plan.args.includes("--extension")).toBe(zroTools !== "off");
   });
+
+  it.each([["hermes", hermesTool], ["openclaw", openClawTool]] as const)(
+    "allows web search and documents in %s, which lists tools by name",
+    async (_id, tool) => {
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), `zro-tools-${tool.id}-`));
+      const plan = await tool.launch({
+        apiKey: "sk-gateway-secret",
+        apiKeySource: "env",
+        inferenceRoot: GATEWAY_ROOT,
+        inferenceBaseUrl: GATEWAY_BASE_URL,
+        mcpUrl: GATEWAY_MCP_URL,
+        env: {},
+        model: "glm-5.3",
+        models: TEST_MODELS,
+        extraArgs: [],
+        homeDir: home,
+        cwd: home,
+        tempDir: path.join(home, "session"),
+        platform: "linux",
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      });
+
+      const config = (plan.files ?? []).map((file) => String(file.contents)).find((text) => text.includes(GATEWAY_MCP_URL));
+      expect(config).toContain("zro-web_search");
+      expect(config).toContain("zro-read_document");
+    },
+  );
 
   const userMcpConfigs: Partial<Record<string, [string, string]>> = {
     hermes: [".hermes/config.yaml", `mcp_servers:\n  zro:\n    url: ${GATEWAY_MCP_URL}\n`],
@@ -150,7 +182,7 @@ describe("tool adapters", () => {
   };
 
   it.each(allTools.map((tool) => [tool.id, tool] as const))(
-    "leaves Zro's MCP server out of %s when web tools are off, even one the user config already has",
+    "leaves Zro's MCP server out of %s when Zro's tools are off, even one the user config already has",
     async (_id, tool) => {
       const home = await fs.mkdtemp(path.join(os.tmpdir(), `zro-no-web-${tool.id}-`));
       const userConfig = userMcpConfigs[tool.id];

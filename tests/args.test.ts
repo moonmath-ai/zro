@@ -223,6 +223,14 @@ describe("E2EE arguments and proxy command", () => {
     expect(parseArgs(["codex"])).not.toHaveProperty("noWebSearch");
   });
 
+  it("parses --no-zro-tools on tool launch and again, and leaves an agent's own --no-tools alone", () => {
+    expect(parseArgs(["codex", "--no-zro-tools"])).toMatchObject({ command: "launch", tool: "codex", noZroTools: true });
+    expect(parseArgs(["again", "--no-zro-tools"])).toMatchObject({ command: "again", noZroTools: true });
+    const pi = parseArgs(["pi", "--no-tools"]);
+    expect(pi).toMatchObject({ extraArgs: ["--no-tools"] });
+    expect(pi).not.toHaveProperty("noZroTools");
+  });
+
   it("parses proxy command options and rejects invalid ports or extra args", () => {
     expect(parseArgs(["proxy"])).toEqual({
       command: "proxy",

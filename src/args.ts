@@ -63,6 +63,7 @@ export function parseArgs(argv: string[]): CliRequest {
       ...endpointOptions(parsed),
       ...e2eeOptions(parsed),
       ...(parsed.noWebSearch ? { noWebSearch: true } : {}),
+      ...(parsed.noZroTools ? { noZroTools: true } : {}),
     };
   }
   if (command === "feedback") {
@@ -93,6 +94,7 @@ interface ParsedOptions {
   e2ee?: boolean;
   e2eeRootPubkey?: string;
   noWebSearch?: boolean;
+  noZroTools?: boolean;
   dryRun: boolean;
   install?: boolean;
   output: OutputMode;
@@ -159,6 +161,10 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
     }
     if (value === "--no-web-search") {
       result.noWebSearch = true;
+      continue;
+    }
+    if (value === "--no-zro-tools") {
+      result.noZroTools = true;
       continue;
     }
     if (value === "--e2ee-root-pubkey") {
