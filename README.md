@@ -190,7 +190,8 @@ zro claude --local-judge
   Silicon/CoreML or an NVIDIA GPU), installs an isolated runtime under
   `~/.cache/zro/classifier/runtime/`, and downloads the classifier files into
   `~/.cache/zro/classifier/<version>/`. Progress is printed to stderr; later runs reuse the
-  cache. The model and runtime are not stored inside the `zro` package.
+  cache. When a new model version is released, the next `--local-judge` launch downloads it and
+  deletes the old one. The model and runtime are not stored inside the `zro` package.
 - **Fallback.** If the machine is unsupported, setup or download fails, the model cannot load,
   or the check is denied, zro prints the reason and continues with the normal gateway judge.
 - `ZRO_CLASSIFIER_PYTHON` overrides the Python interpreter used for the local judge

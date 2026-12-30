@@ -256,6 +256,37 @@ describe("local judge first-run setup", () => {
     await expect(fs.access(lock)).rejects.toThrow();
   });
 
+  it("replaces the old model when a new version is released, but only once the new one is in place", async () => {
+    const world = await setupWorld();
+    const baseDir = path.join(world.home, ".cache", "zro", "classifier");
+    const runtime = fakeRuntimeSpawn();
+    const prepare = () => prepareLocalJudge({
+      root: "https://control.test",
+      apiKey: "sk-paid",
+      platformInfo: platformInfo({}),
+      env: {},
+      homeDir: world.home,
+      fetch: world.fetch,
+      spawnPiped: runtime.spawnPiped,
+    });
+    const installed = async () => (await fs.readdir(baseDir)).sort();
+    await prepare();
+    expect(await installed()).toEqual(["runtime", "v6-test"]);
+
+    world.grant.version = "v7-test";
+    const weights = world.grant.files[1]!;
+    const goodSha = weights.sha256;
+    weights.sha256 = "0".repeat(64);
+    await expect(prepare()).rejects.toMatchObject({ code: "checksum_mismatch" });
+    expect(await installed()).toEqual(["runtime", "v6-test"]);
+
+    weights.sha256 = goodSha;
+    const { directory, python } = await prepare();
+    expect(directory).toBe(path.join(baseDir, "v7-test"));
+    expect(await installed()).toEqual(["runtime", "v7-test"]);
+    await fs.access(python!);
+  });
+
   it("skips runtime installation when an explicit Python is configured", async () => {
     const world = await setupWorld();
     const prepared = await prepareLocalJudge({

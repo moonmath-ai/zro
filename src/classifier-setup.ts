@@ -300,6 +300,17 @@ async function removeAbandonedDownloads(baseDir: string): Promise<void> {
   }
 }
 
+/** Runs once the current version is in place, so a failed download never costs a working model. */
+async function removeOldVersions(baseDir: string, current: string): Promise<void> {
+  for (const name of await fs.readdir(baseDir).catch(() => [])) {
+    // Compared in lower case: on macOS and Windows "V7" and "v7" are the same directory.
+    const isVersion = SAFE_NAME.test(name) && name.toLowerCase() !== RUNTIME_DIR;
+    if (!isVersion || name.toLowerCase() === current.toLowerCase()) continue;
+    // Windows refuses while another session has it open; the next launch tries again.
+    await fs.rm(path.join(baseDir, name), { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 /** A venv cannot be built elsewhere and renamed into place, so only one process may install it. */
 async function acquireRuntimeLock(lockPath: string): Promise<void> {
   await fs.mkdir(path.dirname(lockPath), { recursive: true });
@@ -603,6 +614,7 @@ export async function prepareLocalJudge(options: PrepareLocalJudgeOptions): Prom
     fetch: fetcher,
     onProgress: options.onProgress ?? (() => undefined),
   });
+  await removeOldVersions(baseDir, grant.version);
   let python: string | undefined;
   if (!options.env.ZRO_CLASSIFIER_PYTHON) {
     python = await ensureRuntime({
