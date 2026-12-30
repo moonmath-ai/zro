@@ -166,7 +166,7 @@ describe("local judge first-run setup", () => {
     expect(progress.some((line) => line.includes("downloading model v6-test"))).toBe(true);
     expect(progress.some((line) => line.includes("installing runtime"))).toBe(true);
     expect(runtime.calls.some((call) => call[0] === "tar")).toBe(true);
-    expect(runtime.calls.some((call) => call[1] === "venv")).toBe(true);
+    expect(runtime.calls.find((call) => call[1] === "venv")).toContain("only-managed");
     expect(runtime.calls.some((call) => call[1] === "pip" && call.includes("coremltools==9.0"))).toBe(true);
     expect(world.fetched.every((url) => !url.includes("hf-secret"))).toBe(true);
 
@@ -193,6 +193,67 @@ describe("local judge first-run setup", () => {
     expect(preparedAgain.python).toBe(prepared.python);
     expect(secondFetch.some((url) => url.includes("/file?"))).toBe(false);
     expect(spawnCalls).toBe(0);
+  });
+
+  it.each([
+    ["a parent-directory version", { version: ".." }],
+    ["a current-directory version", { version: "." }],
+    ["a version that is the runtime directory", { version: "Runtime" }],
+    ["a package that is a command option", { runtime: { packages: ["--index-url=https://evil.test"] } }],
+    ["a Python version that is a command option", { runtime: { python: "--no-config" } }],
+  ])("rejects %s without touching the cache", async (_name, change: { version?: string; runtime?: object }) => {
+    const world = await setupWorld();
+    const kept = [
+      path.join(world.home, ".cache", "zro", "claude", "settings.json"),
+      path.join(world.home, ".cache", "zro", "classifier", "runtime", "installed"),
+    ];
+    for (const file of kept) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, "keep");
+    }
+    Object.assign(world.grant, change, { runtime: { ...world.grant.runtime, ...change.runtime } });
+    await expect(prepareLocalJudge({
+      root: "https://control.test",
+      apiKey: "sk-paid",
+      platformInfo: platformInfo({}),
+      env: {},
+      homeDir: world.home,
+      fetch: world.fetch,
+      spawnPiped: fakeRuntimeSpawn().spawnPiped,
+    })).rejects.toMatchObject({ code: "invalid_grant" });
+    for (const file of kept) expect(await fs.readFile(file, "utf8")).toBe("keep");
+  });
+
+  it("leaves another process's running install alone and recovers from a dead one", async () => {
+    const world = await setupWorld();
+    const baseDir = path.join(world.home, ".cache", "zro", "classifier");
+    const lock = path.join(baseDir, "runtime", "coreml-test-darwin-arm64.lock");
+    const deadPid = 999_999_999;
+    const abandoned = path.join(baseDir, `.download-v5-${deadPid}-1`);
+    const active = path.join(baseDir, `.download-v5-${process.pid}-1`);
+    for (const directory of [abandoned, active, path.dirname(lock)]) await fs.mkdir(directory, { recursive: true });
+    const runtime = fakeRuntimeSpawn();
+    const prepare = () => prepareLocalJudge({
+      root: "https://control.test",
+      apiKey: "sk-paid",
+      platformInfo: platformInfo({}),
+      env: {},
+      homeDir: world.home,
+      fetch: world.fetch,
+      spawnPiped: runtime.spawnPiped,
+    });
+
+    await fs.writeFile(lock, String(process.pid));
+    await expect(prepare()).rejects.toMatchObject({ code: "setup_in_progress" });
+    expect(runtime.calls).toEqual([]);
+    expect(await fs.readFile(lock, "utf8")).toBe(String(process.pid));
+    await expect(fs.access(abandoned)).rejects.toThrow();
+    await fs.access(active);
+
+    await fs.writeFile(lock, String(deadPid));
+    const prepared = await prepare();
+    expect(await fs.readFile(prepared.python!, "utf8")).toBe("fake-python");
+    await expect(fs.access(lock)).rejects.toThrow();
   });
 
   it("skips runtime installation when an explicit Python is configured", async () => {

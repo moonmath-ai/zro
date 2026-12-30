@@ -419,7 +419,7 @@ async function launch(
         } else if (error instanceof ClassifierSetupError && error.code === "account_required") {
           io.stderr.write("Local judge requires a Zro account. Tool calls go to DeepSeek.\n");
         } else {
-          io.stderr.write(`Local judge unavailable: ${messageOf(error)}. Tool calls go to DeepSeek.\n`);
+          io.stderr.write(`Local judge unavailable: ${messageOf(error).replace(/\.$/, "")}. Tool calls go to DeepSeek.\n`);
         }
       }
     }

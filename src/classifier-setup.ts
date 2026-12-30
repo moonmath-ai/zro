@@ -9,7 +9,11 @@ import type { PipedSpawn } from "./types.js";
 const PLATFORM_PATTERN = /^[a-z0-9]+-[a-z0-9-]+$/;
 const SAFE_PATH = /^[A-Za-z0-9._/-]+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** Becomes a directory name or a command argument: never "." or "..", never an option. */
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const RUNTIME_DIR = "runtime";
 const REQUEST_TIMEOUT_MS = 30 * 60 * 1000;
+const RUNTIME_LOCK_STALE_MS = 60 * 60 * 1000;
 
 type Fetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -104,15 +108,17 @@ function safeRelativePath(value: unknown): value is string {
 
 function parseGrant(value: unknown, platform: string): ClassifierGrant {
   if (!isRecord(value) || typeof value.version !== "string" ||
-      !/^[A-Za-z0-9._-]+$/.test(value.version) || value.platform !== platform ||
+      !SAFE_NAME.test(value.version) || value.version.toLowerCase() === RUNTIME_DIR ||
+      value.platform !== platform ||
       !isRecord(value.runtime) || !Array.isArray(value.files)) {
     throw new ClassifierSetupError("invalid_grant", "The local judge manifest is invalid.");
   }
   const runtime = value.runtime;
   const uv = runtime.uv;
-  if (typeof runtime.id !== "string" || !/^[A-Za-z0-9._-]+$/.test(runtime.id) ||
-      typeof runtime.python !== "string" || !runtime.python ||
-      !Array.isArray(runtime.packages) || !runtime.packages.every((item) => typeof item === "string") ||
+  if (typeof runtime.id !== "string" || !SAFE_NAME.test(runtime.id) ||
+      typeof runtime.python !== "string" || !SAFE_NAME.test(runtime.python) ||
+      !Array.isArray(runtime.packages) ||
+      !runtime.packages.every((item) => typeof item === "string" && /^[A-Za-z0-9]/.test(item)) ||
       (runtime.extraIndexUrl !== undefined &&
         (typeof runtime.extraIndexUrl !== "string" || !/^https:\/\//.test(runtime.extraIndexUrl))) ||
       !isRecord(uv) || !isRecord(uv.urls)) {
@@ -275,6 +281,46 @@ async function isComplete(directory: string): Promise<boolean> {
   }
 }
 
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Ctrl+C during a first download skips cleanup and can strand gigabytes. */
+async function removeAbandonedDownloads(baseDir: string): Promise<void> {
+  for (const name of await fs.readdir(baseDir).catch(() => [])) {
+    const pid = /^\.download-.+-(\d+)-\d+$/.exec(name)?.[1];
+    if (pid && !processIsAlive(Number(pid))) {
+      await fs.rm(path.join(baseDir, name), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+/** A venv cannot be built elsewhere and renamed into place, so only one process may install it. */
+async function acquireRuntimeLock(lockPath: string): Promise<void> {
+  await fs.mkdir(path.dirname(lockPath), { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await fs.writeFile(lockPath, String(process.pid), { flag: "wx" });
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    const owner = Number(await fs.readFile(lockPath, "utf8").catch(() => ""));
+    const lock = await fs.stat(lockPath).catch(() => null);
+    const age = lock ? Date.now() - lock.mtimeMs : Infinity;
+    // No pid yet means the owner is between creating and writing the file. The age limit covers a
+    // dead owner whose pid was reused.
+    if (owner ? processIsAlive(owner) && age < RUNTIME_LOCK_STALE_MS : age < 5_000) break;
+    await fs.rm(lockPath, { force: true });
+  }
+  throw new ClassifierSetupError("setup_in_progress", "Another zro is still installing the local judge runtime.");
+}
+
 async function ensureArtifact(
   grant: ClassifierGrant,
   baseDir: string,
@@ -287,6 +333,7 @@ async function ensureArtifact(
 ): Promise<string> {
   const versionDir = path.join(baseDir, grant.version);
   if (await isComplete(versionDir)) return versionDir;
+  await removeAbandonedDownloads(baseDir);
 
   const root = options.root.replace(/\/+$/, "");
   const totalSize = grant.files.reduce((total, file) => total + file.size, 0);
@@ -408,20 +455,38 @@ async function ensureRuntime(options: {
   if (!archive) {
     throw new ClassifierSetupError("unsupported_platform", "No local judge runtime is available for this platform.");
   }
-  const runtimeDir = path.join(options.baseDir, "runtime", `${options.runtime.id}-${options.platform}`);
+  const runtimeDir = path.join(options.baseDir, RUNTIME_DIR, `${options.runtime.id}-${options.platform}`);
   const venvDir = path.join(runtimeDir, "venv");
   const pythonPath = options.platform.startsWith("win32")
     ? path.join(venvDir, "Scripts", "python.exe")
     : path.join(venvDir, "bin", "python");
-  if (await isComplete(runtimeDir)) {
-    try {
-      await fs.access(pythonPath);
-      return pythonPath;
-    } catch {
-      // Reinstall the incomplete runtime.
-    }
-  }
+  const isInstalled = async (): Promise<boolean> =>
+    await isComplete(runtimeDir) && await fs.access(pythonPath).then(() => true, () => false);
+  if (await isInstalled()) return pythonPath;
 
+  const lockPath = `${runtimeDir}.lock`;
+  await acquireRuntimeLock(lockPath);
+  try {
+    if (!await isInstalled()) await installRuntime({ ...options, archive, runtimeDir, venvDir, pythonPath });
+    return pythonPath;
+  } finally {
+    await fs.rm(lockPath, { force: true }).catch(() => undefined);
+  }
+}
+
+async function installRuntime(options: {
+  runtime: ClassifierRuntime;
+  platform: string;
+  env: NodeJS.ProcessEnv;
+  fetch: Fetcher;
+  spawnPiped?: PipedSpawn;
+  onProgress: (line: string) => void;
+  archive: { url: string; sha256: string };
+  runtimeDir: string;
+  venvDir: string;
+  pythonPath: string;
+}): Promise<void> {
+  const { archive, runtimeDir, venvDir, pythonPath } = options;
   options.onProgress("Local judge: installing runtime (first run only; this can take a few minutes)...");
   await fs.rm(runtimeDir, { recursive: true, force: true });
   await fs.mkdir(runtimeDir, { recursive: true });
@@ -474,7 +539,7 @@ async function ensureRuntime(options: {
     const venv = await runCommand(
       options.spawnPiped,
       uvPath,
-      ["venv", "--python", options.runtime.python, "--python-preference", "managed", venvDir],
+      ["venv", "--python", options.runtime.python, "--python-preference", "only-managed", venvDir],
       { cwd: runtimeDir, env: uvEnv },
     );
     if (venv.code !== 0) {
@@ -511,7 +576,6 @@ async function ensureRuntime(options: {
       fs.rm(extractDir, { recursive: true, force: true }),
       fs.rm(path.join(runtimeDir, "cache"), { recursive: true, force: true }),
     ]).catch(() => undefined);
-    return pythonPath;
   } catch (error) {
     await fs.rm(runtimeDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
