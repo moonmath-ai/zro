@@ -17,6 +17,8 @@ import type { PipedSpawn } from "../src/types.js";
 
 const sha256 = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 
+const WINDOWS_TAR = "D:\\Windows\\System32\\tar.exe";
+
 class FakeChild extends EventEmitter {
   stdout = new PassThrough();
   stderr = new PassThrough();
@@ -30,14 +32,15 @@ function fakeRuntimeSpawn(exitCode: (args: string[]) => number = () => 0): { spa
     const child = new FakeChild();
     void (async () => {
       try {
-        if (command === "tar") {
+        if (command === "tar" || command === WINDOWS_TAR) {
           const extractDir = args[args.indexOf("-C") + 1]!;
           await fs.mkdir(path.join(extractDir, "uv-package"), { recursive: true });
-          await fs.writeFile(path.join(extractDir, "uv-package", "uv"), "fake-uv");
-        } else if (command.endsWith("uv")) {
-          const runtimeDir = path.dirname(path.dirname(command));
-          await fs.mkdir(path.join(runtimeDir, "venv", "bin"), { recursive: true });
-          await fs.writeFile(path.join(runtimeDir, "venv", "bin", "python"), "fake-python");
+          await fs.writeFile(path.join(extractDir, "uv-package", command === "tar" ? "uv" : "uv.exe"), "fake-uv");
+        } else if (/uv(\.exe)?$/.test(command)) {
+          const [folder, python] = command.endsWith(".exe") ? ["Scripts", "python.exe"] : ["bin", "python"];
+          const venv = path.join(path.dirname(path.dirname(command)), "venv", folder!);
+          await fs.mkdir(venv, { recursive: true });
+          await fs.writeFile(path.join(venv, python!), "fake-python");
         }
         child.emit("exit", exitCode(args), null);
       } catch (error) {
@@ -141,6 +144,40 @@ describe("local judge first-run setup", () => {
     arch: "arm64",
     systemVersion: "15.0",
     env,
+  });
+
+  it("sets up an NVIDIA PC running Windows, with Windows' own tar", async () => {
+    const world = await setupWorld();
+    const uv = "https://github.com/astral-sh/uv/releases/download/v1/uv-x86_64-pc-windows-msvc.zip";
+    world.grant.platform = "win32-x64-cuda";
+    world.grant.runtime = {
+      id: "cuda-test",
+      python: "3.12",
+      packages: ["torch==2.11.0+cu128"],
+      extraIndexUrl: "https://download.pytorch.org/whl/cu128",
+      uv: { urls: { "win32-x64-cuda": { url: uv, sha256: sha256(UV_FILE) } } },
+    } as never;
+    await fs.writeFile(path.join(world.home, "nvidia-smi.exe"), "");
+    const env = { PATH: world.home, SystemRoot: "D:\\Windows" };
+    const runtime = fakeRuntimeSpawn();
+
+    const prepared = await prepareLocalJudge({
+      root: "https://control.test",
+      apiKey: "sk-paid",
+      platformInfo: { platform: "win32", arch: "x64", env },
+      env,
+      homeDir: world.home,
+      fetch: async (input) => String(input) === uv ? new Response(new Uint8Array(UV_FILE)) : world.fetch(input),
+      spawnPiped: runtime.spawnPiped,
+    });
+
+    expect(prepared.python).toBe(path.join(
+      world.home, ".cache", "zro", "classifier", "runtime", "cuda-test-win32-x64-cuda", "venv", "Scripts", "python.exe",
+    ));
+    expect(runtime.calls[0]!.slice(0, 2)).toEqual([WINDOWS_TAR, "-xf"]);
+    const install = runtime.calls.find((call) => call[1] === "pip" && call[2] === "install")!;
+    expect(install).toContain("torch==2.11.0+cu128");
+    expect(install[install.indexOf("--extra-index-url") + 1]).toBe("https://download.pytorch.org/whl/cu128");
   });
 
   it("downloads verified files and installs the runtime with progress, then reuses the cache", async () => {

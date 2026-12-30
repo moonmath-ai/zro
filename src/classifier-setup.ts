@@ -541,9 +541,13 @@ async function installRuntime(options: {
     const extractDir = path.join(runtimeDir, "extract");
     await fs.mkdir(extractDir, { recursive: true });
     const isZip = archiveName.toLowerCase().endsWith(".zip");
+    // Git Bash puts GNU tar first, which cannot read zip files or "C:" paths; Windows' own tar can.
+    const tarCommand = options.platform.startsWith("win32")
+      ? path.win32.join(options.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+      : "tar";
     const tar = await runCommand(
       options.spawnPiped,
-      "tar",
+      tarCommand,
       [isZip ? "-xf" : "-xzf", archivePath, "-C", extractDir],
       { cwd: runtimeDir },
     );
