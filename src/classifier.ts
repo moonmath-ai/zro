@@ -80,16 +80,20 @@ export interface StartLocalClassifierOptions {
   debug?: (line: string) => void;
 }
 
-interface Pending {
+interface HelperRequest {
+  id: number;
+  op: "count" | "classify";
+  text: string;
   resolve: (value: number) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 class ClassifierProcess implements LocalClassifier {
   private state: "starting" | "ready" | "failed" | "closed" = "starting";
   private backendName = "";
-  private readonly pending = new Map<number, Pending>();
+  private active: HelperRequest | null = null;
+  private queue: HelperRequest[] = [];
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private nextId = 1;
   private scriptDir = "";
   private scriptPath = "";
@@ -169,7 +173,7 @@ class ClassifierProcess implements LocalClassifier {
     });
   }
 
-  waitReady(timeoutMs = 30_000): Promise<void> {
+  waitReady(timeoutMs = 90_000): Promise<void> {
     if (this.state === "ready") return Promise.resolve();
     if (this.state === "failed" || this.state === "closed") {
       return Promise.reject(
@@ -207,11 +211,7 @@ class ClassifierProcess implements LocalClassifier {
     this.state = "closed";
     const error = new ClassifierError("closed", "classifier closed");
     this.rejectReady(error);
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer);
-      entry.reject(error);
-    }
-    this.pending.clear();
+    this.rejectRequests(error);
     try {
       this.child?.stdin?.end();
     } catch {
@@ -226,27 +226,46 @@ class ClassifierProcess implements LocalClassifier {
   }
 
   private request(op: "count" | "classify", text: string): Promise<number> {
-    if (this.state !== "ready" || !this.child?.stdin) {
+    if (this.state !== "ready") {
       return Promise.reject(new ClassifierError("not_ready", "classifier is not ready"));
     }
-    const id = this.nextId;
-    this.nextId += 1;
     return new Promise<number>((resolve, reject) => {
-      const timeoutMs = this.options.requestTimeoutMs ?? 30_000;
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new ClassifierError("timeout", "classifier request timed out"));
-      }, timeoutMs);
-      timer.unref?.();
-      this.pending.set(id, { resolve, reject, timer });
-      try {
-        this.child!.stdin!.write(`${JSON.stringify({ id, op, text })}\n`);
-      } catch (error) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
+      this.queue.push({ id: this.nextId, op, text, resolve, reject });
+      this.nextId += 1;
+      this.startNext();
     });
+  }
+
+  /** The helper runs one request at a time, so a request's countdown starts when it is sent, not when it is queued. */
+  private startNext(): void {
+    if (this.active || this.state !== "ready") return;
+    const request = this.queue.shift();
+    if (!request) return;
+    this.active = request;
+    const { id, op, text } = request;
+    this.startTimer(() => {
+      request.reject(new ClassifierError("timeout", "classifier request timed out"));
+      // The helper is still working on it. If it does not come back, stop using it: queued calls
+      // would otherwise wait forever.
+      this.startTimer(() => {
+        this.fail(new ClassifierError("timeout", "classifier stopped responding"));
+        this.child?.kill();
+      });
+    });
+    this.child!.stdin!.write(`${JSON.stringify({ id, op, text })}\n`);
+  }
+
+  private startTimer(onTimeout: () => void): void {
+    this.timer = setTimeout(onTimeout, this.options.requestTimeoutMs ?? 30_000);
+    this.timer.unref?.();
+  }
+
+  private rejectRequests(error: Error): void {
+    clearTimeout(this.timer);
+    this.active?.reject(error);
+    for (const request of this.queue) request.reject(error);
+    this.active = null;
+    this.queue = [];
   }
 
   private onLine(line: string): void {
@@ -268,24 +287,23 @@ class ClassifierProcess implements LocalClassifier {
       this.fail(new Error(typeof message.error === "string" ? message.error : "classifier failed to start"));
       return;
     }
-    const id = message.id;
-    if (typeof id !== "number") return;
-    const entry = this.pending.get(id);
-    if (!entry) return;
-    this.pending.delete(id);
-    clearTimeout(entry.timer);
+    const request = this.active;
+    if (!request || message.id !== request.id) return;
+    clearTimeout(this.timer);
+    this.active = null;
+    this.startNext();
     if (message.ok === true) {
       const value = typeof message.tokens === "number"
         ? message.tokens
         : typeof message.prob === "number"
           ? message.prob
           : Number.NaN;
-      if (Number.isNaN(value)) entry.reject(new ClassifierError("error", "classifier returned no value"));
-      else entry.resolve(value);
+      if (Number.isNaN(value)) request.reject(new ClassifierError("error", "classifier returned no value"));
+      else request.resolve(value);
       return;
     }
     const code = typeof message.error === "string" ? message.error : "error";
-    entry.reject(new ClassifierError(code, code));
+    request.reject(new ClassifierError(code, code));
   }
 
   private fail(error: Error): void {
@@ -293,11 +311,7 @@ class ClassifierProcess implements LocalClassifier {
     this.state = "failed";
     this.failure = error instanceof ClassifierError ? error : new ClassifierError("unavailable", error.message);
     this.rejectReady(this.failure);
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer);
-      entry.reject(error instanceof ClassifierError ? error : new ClassifierError("error", error.message));
-    }
-    this.pending.clear();
+    this.rejectRequests(error instanceof ClassifierError ? error : new ClassifierError("error", error.message));
   }
 }
 

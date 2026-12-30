@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ClassifierError,
   loadClassifierManifest,
@@ -172,6 +172,75 @@ describe("local classifier process", () => {
     await expect(pending).rejects.toMatchObject({ code: "error" });
     expect(classifier.isReady()).toBe(false);
     await classifier.close();
+  });
+
+  describe("with several requests at once", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function readyHelper() {
+      const { spawn, children } = spawning((child) => {
+        child.stdout.write(`${JSON.stringify({ type: "ready", backend: "coreml" })}\n`);
+      });
+      const dir = await manifestDir();
+      const classifier = await startLocalClassifier({
+        directory: dir,
+        manifest: await loadClassifierManifest(dir),
+        env: {},
+        platform: "linux",
+        spawnPiped: spawn,
+      });
+      await classifier.waitReady();
+      const child = children[0]!;
+      const sent = () => String(child.stdin.read() ?? "").split("\n").filter(Boolean)
+        .map((line) => (JSON.parse(line) as { id: number; text: string }));
+      const answer = (id: number) => child.stdout.write(`${JSON.stringify({ id, ok: true, prob: 0.25 })}\n`);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      return { classifier, child, sent, answer };
+    }
+
+    it("starts a request's countdown when the helper gets to it, not while it is queued", async () => {
+      const { classifier, sent, answer } = await readyHelper();
+      const requests = ["a", "b", "c"].map((text) => classifier.classify(text));
+      for (const [index, text] of ["a", "b", "c"].entries()) {
+        const [request, ...others] = sent();
+        expect(request).toMatchObject({ text });
+        expect(others).toEqual([]);
+        vi.advanceTimersByTime(29_000);
+        answer(request!.id);
+        expect(await requests[index]).toBe(0.25);
+      }
+      await classifier.close();
+    });
+
+    it("keeps serving the queue after a slow request finally finishes", async () => {
+      const { classifier, sent, answer } = await readyHelper();
+      const slow = classifier.classify("slow");
+      const next = classifier.classify("next");
+      const slowId = sent()[0]!.id;
+      vi.advanceTimersByTime(30_000);
+      await expect(slow).rejects.toMatchObject({ code: "timeout" });
+      expect(sent()).toEqual([]);
+      answer(slowId);
+      await new Promise((resolve) => setImmediate(resolve));
+      answer(sent()[0]!.id);
+      expect(await next).toBe(0.25);
+      expect(classifier.isReady()).toBe(true);
+      await classifier.close();
+    });
+
+    it("stops using a helper that never comes back", async () => {
+      const { classifier, child } = await readyHelper();
+      const outcomes = Promise.allSettled([classifier.classify("stuck"), classifier.classify("queued")]);
+      vi.advanceTimersByTime(60_000);
+      for (const outcome of await outcomes) {
+        expect(outcome).toMatchObject({ status: "rejected", reason: { code: "timeout" } });
+      }
+      expect(classifier.isReady()).toBe(false);
+      expect(child.killed).toBe(true);
+      await classifier.close();
+    });
   });
 
   it("times out readiness and pending requests", async () => {
