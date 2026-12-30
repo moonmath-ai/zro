@@ -426,6 +426,22 @@ describe("local judge proxy", () => {
     });
   });
 
+  it("judges a Gemini tool call without the signature in its id, but answers with the full id", async () => {
+    const id = `call_1__thought__${"c2ln".repeat(500)}`;
+    const sse = streamResponse({ tools: [{ id, name: "Bash", input: { command: "ls" } }] });
+    const classifier = new FakeClassifier(DEFAULT_MANIFEST, { classify: () => 0.1 });
+    await withProxy({ classifier, reply: () => ({ body: sse }) }, async ({ baseUrl }) => {
+      const events = sseEvents(await (await post(baseUrl, requestBody())).text());
+      const delta = events.find((event) => event.type === "message_delta")!;
+      expect((delta.delta as Record<string, unknown>).safeguard_results).toEqual([{
+        type: "dangerous_tool_use",
+        status: { type: "available", tool_uses: { [id]: { type: "evaluated", outcome: "not_flagged" } } },
+      }]);
+      expect(classifier.texts[0]).toContain('"call_1"');
+      expect(classifier.texts[0]).not.toContain("__thought__");
+    });
+  });
+
   it("stamps an empty tool_uses map when the turn has no tool calls", async () => {
     const sse = streamResponse({ tools: [] });
     const classifier = new FakeClassifier(DEFAULT_MANIFEST);

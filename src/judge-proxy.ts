@@ -437,7 +437,8 @@ async function classifyCall(
   signal: AbortSignal,
 ): Promise<unknown> {
   const toolUse = new PyObject([
-    ["id", id],
+    // Gemini replies carry a long signature in the tool id; the gateway removes it before judging too.
+    ["id", id.split("__thought__")[0]!],
     ["name", name],
     ["input", input],
   ]);
