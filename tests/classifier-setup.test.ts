@@ -2,10 +2,12 @@ import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ClassifierSetupError,
   prepareLocalJudge,
@@ -260,6 +262,86 @@ describe("local judge first-run setup", () => {
     const prepared = await prepare();
     expect(await fs.readFile(prepared.python!, "utf8")).toBe("fake-python");
     await expect(fs.access(lock)).rejects.toThrow();
+  });
+
+  describe("over the network", () => {
+    async function withServer(
+      file: (req: http.IncomingMessage, res: http.ServerResponse, body: Buffer) => void,
+      test: (prepare: () => ReturnType<typeof prepareLocalJudge>, baseDir: string) => Promise<void>,
+    ) {
+      const world = await setupWorld();
+      const files: Record<string, Buffer> = { "manifest.json": MANIFEST_FILE, "model/weights.bin": WEIGHTS_FILE };
+      const server = http.createServer((req, res) => {
+        const url = new URL(req.url!, "http://127.0.0.1");
+        if (url.pathname === "/api/cli/classifier") {
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify(world.grant));
+        } else file(req, res, files[url.searchParams.get("path")!]!);
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      try {
+        await test(() => prepareLocalJudge({
+          root: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          apiKey: "sk-paid",
+          platformInfo: platformInfo({}),
+          env: { ZRO_CLASSIFIER_PYTHON: "/usr/bin/python3" },
+          homeDir: world.home,
+        }), path.join(world.home, ".cache", "zro", "classifier"));
+      } finally {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
+
+    it("downloads model files without Node's slow HTTP/2 fetch", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      try {
+        await withServer((req, res, body) => {
+          res.writeHead(req.headers.authorization === "Bearer sk-paid" ? 200 : 401).end(body);
+        }, async (prepare) => {
+          const { directory } = await prepare();
+          expect(await fs.readFile(path.join(directory, "model", "weights.bin"))).toEqual(WEIGHTS_FILE);
+          expect(fetchSpy.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/api/cli/classifier"]);
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    it("follows a redirect without giving the API key to another site", async () => {
+      const seen: Array<string | undefined> = [];
+      const other = http.createServer((req, res) => {
+        seen.push(req.headers.authorization);
+        res.end(req.url === "/manifest.json" ? MANIFEST_FILE : WEIGHTS_FILE);
+      });
+      await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+      const target = `http://localhost:${(other.address() as AddressInfo).port}`;
+      try {
+        await withServer((_req, res, body) => {
+          res.writeHead(302, { location: `${target}/${body === MANIFEST_FILE ? "manifest.json" : "weights.bin"}` }).end();
+        }, async (prepare) => {
+          await prepare();
+          expect(seen).toEqual([undefined, undefined]);
+        });
+      } finally {
+        other.closeAllConnections();
+        await new Promise((resolve) => other.close(resolve));
+      }
+    });
+
+    it.each([
+      ["is refused", "access_denied", (res: http.ServerResponse) => res.writeHead(403).end("no")],
+      ["fails", "unavailable", (res: http.ServerResponse) => res.writeHead(502).end("no")],
+      ["stops half way", undefined, (res: http.ServerResponse, body: Buffer) => {
+        res.writeHead(200, { "content-length": body.length });
+        res.write(body.subarray(0, 5), () => res.destroy());
+      }],
+    ])("keeps nothing when a download %s", async (_name, code, reply) => {
+      await withServer((_req, res, body) => reply(res, body), async (prepare, baseDir) => {
+        await expect(prepare()).rejects.toMatchObject(code ? { code } : {});
+        expect(await fs.readdir(baseDir)).toEqual([]);
+      });
+    });
   });
 
   it("does not keep a runtime whose package list is missing a dependency", async () => {

@@ -1,8 +1,11 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
+import http from "node:http";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { commandExists } from "./install.js";
 import type { PipedSpawn } from "./types.js";
 
@@ -221,13 +224,30 @@ async function writeAll(handle: fs.FileHandle, buffer: Buffer): Promise<void> {
   }
 }
 
+/** Node 26's fetch uses HTTP/2 and receives large files about five times slower than over HTTP/1.1. */
+function fetchOverHttp1(url: string, init: { headers?: Record<string, string>; signal: AbortSignal }): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const { get } = url.startsWith("https:") ? https : http;
+    get(url, init, (response) => {
+      const status = response.statusCode ?? 502;
+      if (status === 200) {
+        resolve(new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>));
+        return;
+      }
+      response.resume();
+      // fetch follows redirects without passing the API key on to another site.
+      resolve(status >= 300 && status < 400 ? fetch(url, init) : new Response(null, { status }));
+    }).on("error", reject);
+  });
+}
+
 async function downloadToFile(options: {
   url: string;
   dest: string;
   headers?: Record<string, string>;
   expectedSize?: number;
   expectedSha256: string;
-  fetch: Fetcher;
+  fetch: Fetcher | typeof fetchOverHttp1;
   onBytes?: (bytes: number) => void;
   accessMapped?: boolean;
 }): Promise<number> {
@@ -339,7 +359,7 @@ async function ensureArtifact(
   options: {
     root: string;
     apiKey: string;
-    fetch: Fetcher;
+    fetch: Fetcher | typeof fetchOverHttp1;
     onProgress: (line: string) => void;
   },
 ): Promise<string> {
@@ -623,7 +643,7 @@ export async function prepareLocalJudge(options: PrepareLocalJudgeOptions): Prom
   const directory = await ensureArtifact(grant, baseDir, {
     root: options.root,
     apiKey: options.apiKey,
-    fetch: fetcher,
+    fetch: options.fetch ?? fetchOverHttp1,
     onProgress: options.onProgress ?? (() => undefined),
   });
   await removeOldVersions(baseDir, grant.version);
