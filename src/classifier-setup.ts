@@ -332,23 +332,44 @@ async function removeOldVersions(baseDir: string, current: string): Promise<void
   }
 }
 
+async function createLock(lockPath: string): Promise<boolean> {
+  try {
+    await fs.writeFile(lockPath, String(process.pid), { flag: "wx" });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+}
+
+async function lockState(lockPath: string): Promise<"missing" | "held" | "dead"> {
+  const lock = await fs.stat(lockPath).catch(() => null);
+  if (!lock) return "missing";
+  const owner = Number(await fs.readFile(lockPath, "utf8").catch(() => ""));
+  const age = Date.now() - lock.mtimeMs;
+  // No pid yet means the owner is between creating and writing the file. The age limit covers a
+  // dead owner whose pid was reused.
+  return (owner ? processIsAlive(owner) && age < RUNTIME_LOCK_STALE_MS : age < 5_000) ? "held" : "dead";
+}
+
 /** A venv cannot be built elsewhere and renamed into place, so only one process may install it. */
 async function acquireRuntimeLock(lockPath: string): Promise<void> {
   await fs.mkdir(path.dirname(lockPath), { recursive: true });
+  const recovery = `${lockPath}.recovery`;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (await createLock(lockPath)) return;
+    const state = await lockState(lockPath);
+    if (state === "held") break;
+    if (state === "missing") continue;
+    // Another zro may be replacing the same dead lock. Take turns and look again, so that nobody
+    // removes the new lock the other has just created.
+    if (await lockState(recovery) === "dead") await fs.rm(recovery, { force: true });
+    if (!await createLock(recovery)) break;
     try {
-      await fs.writeFile(lockPath, String(process.pid), { flag: "wx" });
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (await lockState(lockPath) === "dead") await fs.rm(lockPath, { force: true });
+    } finally {
+      await fs.rm(recovery, { force: true });
     }
-    const owner = Number(await fs.readFile(lockPath, "utf8").catch(() => ""));
-    const lock = await fs.stat(lockPath).catch(() => null);
-    const age = lock ? Date.now() - lock.mtimeMs : Infinity;
-    // No pid yet means the owner is between creating and writing the file. The age limit covers a
-    // dead owner whose pid was reused.
-    if (owner ? processIsAlive(owner) && age < RUNTIME_LOCK_STALE_MS : age < 5_000) break;
-    await fs.rm(lockPath, { force: true });
   }
   throw new ClassifierSetupError("setup_in_progress", "Another zro is still installing the local auto mode runtime.");
 }

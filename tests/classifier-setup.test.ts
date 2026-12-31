@@ -301,6 +301,34 @@ describe("local auto mode first-run setup", () => {
     await expect(fs.access(lock)).rejects.toThrow();
   });
 
+  it("installs once when several launches find the same dead install", async () => {
+    const world = await setupWorld();
+    const runtime = fakeRuntimeSpawn();
+    const prepare = () => prepareLocalAuto({
+      root: "https://control.test",
+      apiKey: "sk-paid",
+      platformInfo: platformInfo({}),
+      env: {},
+      homeDir: world.home,
+      fetch: world.fetch,
+      spawnPiped: runtime.spawnPiped,
+    });
+    await prepare();
+    const runtimes = path.join(world.home, ".cache", "zro", "classifier", "runtime");
+
+    for (let round = 0; round < 20; round += 1) {
+      await fs.rm(path.join(runtimes, "coreml-test-darwin-arm64"), { recursive: true });
+      await fs.writeFile(path.join(runtimes, "coreml-test-darwin-arm64.lock"), "999999999");
+      runtime.calls.length = 0;
+
+      const results = await Promise.allSettled(Array.from({ length: 8 }, prepare));
+
+      expect(runtime.calls.filter((call) => call[1] === "venv")).toHaveLength(1);
+      expect(results.filter((result) => result.status === "rejected" && result.reason.code !== "setup_in_progress")).toEqual([]);
+      expect(await fs.readdir(runtimes)).toEqual(["coreml-test-darwin-arm64"]);
+    }
+  });
+
   describe("over the network", () => {
     async function withServer(
       file: (req: http.IncomingMessage, res: http.ServerResponse, body: Buffer) => void,
