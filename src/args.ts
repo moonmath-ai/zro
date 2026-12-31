@@ -63,6 +63,7 @@ export function parseArgs(argv: string[]): CliRequest {
       ...endpointOptions(parsed),
       ...e2eeOptions(parsed),
       ...(parsed.noWebSearch ? { noWebSearch: true } : {}),
+      ...(parsed.localAuto ? { localAuto: true } : {}),
     };
   }
   if (command === "feedback") {
@@ -92,6 +93,7 @@ interface ParsedOptions {
   inferenceUrl?: string;
   e2ee?: boolean;
   e2eeRootPubkey?: string;
+  localAuto?: boolean;
   noWebSearch?: boolean;
   dryRun: boolean;
   install?: boolean;
@@ -155,6 +157,10 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
     }
     if (value === "--e2ee") {
       result.e2ee = true;
+      continue;
+    }
+    if (value === "--local-auto") {
+      result.localAuto = true;
       continue;
     }
     if (value === "--no-web-search") {

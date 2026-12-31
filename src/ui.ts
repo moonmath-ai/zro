@@ -56,6 +56,7 @@ ${colors.strong("Inference endpoint")}
   zro status --inference-url https://gateway.example
                              Check auth and reachability against that gateway
   zro claude --e2ee          Encrypt prompts & completions end-to-end via local proxy
+  zro claude --local-auto    Judge tool calls locally (paid plans; first run installs runtime/model)
   zro proxy --port 8787      Run standalone localhost E2EE proxy for any OpenAI/Anthropic client
   ZRO_INFERENCE_URL          Default inference gateway root (flag wins)
   ZRO_E2EE=1                 Enable E2EE on every launch (flag wins)

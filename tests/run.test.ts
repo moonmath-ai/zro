@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { constants, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
+import { constants, createHash, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -17,6 +17,7 @@ import {
 } from "../src/e2ee.js";
 import { TEST_CATALOG_RESPONSE, TIER_MODELS } from "./fixtures.js";
 import type { SpawnOptions, SpawnProcess } from "../src/engine/types.js";
+import type { RunIo } from "../src/types.js";
 import { run } from "../src/run.js";
 
 async function lineupCatalogFetch(input: string | URL | Request): Promise<Response> {
@@ -1095,6 +1096,328 @@ describe("zro experience", () => {
     const feedbackError = await streamText(feedbackStderr);
     expect(feedbackError).toContain("HTTP 401");
     expect(feedbackError).toContain("feedback is sent to https://zro.moonmath.ai");
+  });
+});
+
+describe("local auto mode launch integration", () => {
+  class FakePipedChild extends EventEmitter {
+    stdin = new PassThrough();
+    stdout = new PassThrough();
+    stderr = new PassThrough();
+    killed = false;
+
+    kill(): boolean {
+      this.killed = true;
+      this.emit("exit", null, "SIGTERM");
+      return true;
+    }
+  }
+
+  function grantedFetch(version: string) {
+    const manifest = Buffer.from(JSON.stringify({
+      id: "test",
+      maxTokens: 8192,
+      threshold: 0.5,
+      trim: { initialBudget: 24000, budgetStep: 512 },
+    }));
+    const digest = createHash("sha256").update(manifest).digest("hex");
+    const grant = {
+      version,
+      platform: "darwin-arm64",
+      runtime: {
+        id: "coreml-test",
+        python: "3.12",
+        packages: ["coremltools==9.0"],
+        uv: { urls: {} },
+      },
+      files: [{ path: "manifest.json", size: manifest.length, sha256: digest }],
+    };
+    return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/api/cli/classifier?")) return Response.json(grant);
+      if (url.includes("/api/cli/classifier/file?")) {
+        return new Response(new Uint8Array(manifest), { status: 200 });
+      }
+      return lineupCatalogFetch(input, init);
+    };
+  }
+
+  function readyPiped(): { children: FakePipedChild[]; spawnPiped: RunIo["spawnPiped"] } {
+    const children: FakePipedChild[] = [];
+    const spawnPiped: RunIo["spawnPiped"] = (() => {
+      const child = new FakePipedChild();
+      children.push(child);
+      setImmediate(() => child.stdout.write(`${JSON.stringify({ type: "ready", backend: "coreml" })}\n`));
+      return child as unknown as ChildProcess;
+    }) as RunIo["spawnPiped"];
+    return { children, spawnPiped };
+  }
+
+  it("rejects local judging for other tools and with --e2ee", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-invalid-"));
+    const stderrCodex = new PassThrough();
+    expect(await run(["codex", "--local-auto"], {
+      ...io(home, new PassThrough()),
+      stderr: stderrCodex,
+    })).toBe(1);
+    expect(await streamText(stderrCodex)).toContain("--local-auto is only supported for claude");
+
+    const stderrE2ee = new PassThrough();
+    expect(await run(["claude", "--local-auto", "--e2ee"], {
+      ...io(home, new PassThrough()),
+      stderr: stderrE2ee,
+    })).toBe(1);
+    expect(await streamText(stderrE2ee)).toContain("--local-auto cannot be combined with --e2ee");
+  });
+
+  it("falls back to the normal gateway path when no classifier manifest is installed", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-missing-"));
+    const stderr = new PassThrough();
+    let baseUrl = "";
+    let settingsPath = "";
+    const code = await run(["claude", "--local-auto"], {
+      ...io(home, new PassThrough()),
+      stderr,
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: lineupCatalogFetch,
+      spawn: fakeExitSpawn((_command, args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+        settingsPath = String(args[args.indexOf("--settings") + 1]);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toBe(ENDPOINT_ROOT);
+    expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "settings.json"));
+    const errorText = await streamText(stderr);
+    expect(errorText).toContain("Local auto mode unavailable");
+    expect(errorText).toContain("The gateway judges tool calls");
+  });
+
+  it("starts a localhost judge proxy, uses the local-auto config dir, and closes the helper", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-launch-"));
+    const { children, spawnPiped } = readyPiped();
+    let baseUrl = "";
+    let settingsPath = "";
+    const code = await run(["claude", "--local-auto"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      spawnPiped,
+      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_PYTHON: "fake" },
+      fetch: grantedFetch("v6-launch"),
+      spawn: fakeExitSpawn((_command, args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+        settingsPath = String(args[args.indexOf("--settings") + 1]);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "local-auto", "settings.json"));
+    const settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as { env: { ANTHROPIC_BASE_URL: string } };
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe(baseUrl);
+    expect(children).toHaveLength(1);
+    expect(children[0]!.killed).toBe(true);
+    await expect(fetch(`${baseUrl}/v1/models`)).rejects.toThrow();
+  });
+
+  it("falls back to the gateway judge when the helper cannot load a backend", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-nogpu-"));
+    const child = new FakePipedChild();
+    const spawnPiped = (() => {
+      setImmediate(() => child.stdout.write(`${JSON.stringify({ type: "error", error: "no_gpu" })}\n`));
+      return child as unknown as ChildProcess;
+    }) as RunIo["spawnPiped"];
+    const stderr = new PassThrough();
+    let baseUrl = "";
+    const code = await run(["claude", "--local-auto"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      spawnPiped,
+      env: { ZRO_API_KEY: "sk-local-secret", ZRO_CLASSIFIER_PYTHON: "fake" },
+      fetch: grantedFetch("v6-nogpu"),
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toBe(ENDPOINT_ROOT);
+    expect(await streamText(stderr)).toContain("no_gpu");
+    expect(child.killed).toBe(true);
+  });
+
+  it("tells a free account that local judging requires a paid plan", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-free-"));
+    const stderr = new PassThrough();
+    let baseUrl = "";
+    let created = false;
+    const code = await run(["claude", "--local-auto"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: async (input, init) => {
+        if (String(input).includes("/api/cli/classifier")) {
+          return Response.json(
+            { error: "Local auto mode is available on paid plans.", code: "paid_plan_required" },
+            { status: 403 },
+          );
+        }
+        return lineupCatalogFetch(input, init);
+      },
+      spawnPiped: (() => {
+        created = true;
+        return new FakePipedChild() as unknown as ChildProcess;
+      }) as RunIo["spawnPiped"],
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(created).toBe(false);
+    expect(baseUrl).toBe(ENDPOINT_ROOT);
+    expect(await streamText(stderr)).toContain("Local auto mode is available on paid plans");
+  });
+
+  it("keeps --local-auto when reopening the last session", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-again-"));
+    await fs.mkdir(path.join(home, ".config", "zro"), { recursive: true });
+    await fs.writeFile(
+      path.join(home, ".config", "zro", "preferences.json"),
+      JSON.stringify({ lastTool: "claude", lastModel: "kimi-k3" }),
+    );
+    const stdout = new PassThrough();
+    const code = await run(["again", "--local-auto", "--dry-run", "--json"], {
+      ...io(home, stdout),
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: async () => Response.json(TEST_CATALOG_RESPONSE),
+    });
+    expect(code).toBe(0);
+    expect(await streamText(stdout)).toContain(path.join("claude", "local-auto", "settings.json").replaceAll("\\", "\\\\"));
+  });
+
+  it.each([
+    ["the local proxy and its own settings", [], "http://127.0.0.1:0", ["local-auto"]],
+    ["the normal launch with a custom gateway", ["--inference-url", "https://gateway.example"], "https://gateway.example", []],
+  ])("previews %s without starting anything", async (_what, extra, baseUrl, folder) => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-preview-"));
+    const stdout = new PassThrough();
+    const requested: string[] = [];
+    const code = await run(["claude", "--local-auto", ...extra, "-m", "kimi-k3", "--dry-run", "--json"], {
+      ...io(home, stdout),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      spawnPiped: (() => { throw new Error("a preview must not start the model"); }) as never,
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: async (input) => {
+        requested.push(String(input));
+        return String(input) === "https://gateway.example/v1/models"
+          ? Response.json({ data: [{ id: "zro/kimi-k3" }] })
+          : Response.json(TEST_CATALOG_RESPONSE);
+      },
+    });
+    const preview = await streamText(stdout);
+    expect(code).toBe(0);
+    expect(preview).toContain(JSON.stringify(baseUrl));
+    expect(preview).toContain(JSON.stringify(path.join(home, ".cache", "zro", "claude", ...folder, "settings.json")));
+    expect(requested.filter((url) => url.includes("/api/cli/classifier"))).toEqual([]);
+  });
+
+  it("never sends a custom gateway's key to Zro for the paid-plan check", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-gateway-"));
+    const stderr = new PassThrough();
+    const origins = new Set<string>();
+    let baseUrl = "";
+    const code = await run(["claude", "--local-auto", "--inference-url", "https://gateway.example"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      env: { ZRO_API_KEY: "sk-dedicated-secret" },
+      fetch: async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (new Headers(init?.headers).get("authorization")) origins.add(new URL(url).origin);
+        if (url === "https://gateway.example/v1/models") {
+          return Response.json({ data: [{ id: "zro/kimi-k3" }] });
+        }
+        return Response.json(TEST_CATALOG_RESPONSE);
+      },
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toBe("https://gateway.example");
+    expect([...origins]).toEqual(["https://gateway.example"]);
+    expect(await streamText(stderr)).toContain("Local auto mode is not available with a custom inference URL");
+  });
+
+  it("downloads the model with progress before launching the local auto mode", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-download-"));
+    const manifest = Buffer.from(JSON.stringify({
+      id: "test",
+      maxTokens: 8192,
+      threshold: 0.5,
+      trim: { initialBudget: 24000, budgetStep: 512 },
+    }));
+    const weights = Buffer.from("downloaded-weights");
+    const sha = (value: Buffer) => createHash("sha256").update(value).digest("hex");
+    const grant = {
+      version: "v6-download",
+      platform: "darwin-arm64",
+      runtime: {
+        id: "coreml-test",
+        python: "3.12",
+        packages: ["coremltools==9.0"],
+        uv: { urls: {} },
+      },
+      files: [
+        { path: "manifest.json", size: manifest.length, sha256: sha(manifest) },
+        { path: "model/weights.bin", size: weights.length, sha256: sha(weights) },
+      ],
+    };
+    const stderr = new PassThrough();
+    const { spawnPiped } = readyPiped();
+    let baseUrl = "";
+    const code = await run(["claude", "--local-auto"], {
+      ...io(home, new PassThrough()),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      stderr,
+      spawnPiped,
+      env: {
+        ZRO_API_KEY: "sk-local-secret",
+        ZRO_CLASSIFIER_PYTHON: "fake",
+      },
+      fetch: async (input, init) => {
+        const url = String(input);
+        if (url.includes("/api/cli/classifier?")) return Response.json(grant);
+        if (url.includes("/api/cli/classifier/file?")) {
+          const filePath = new URL(url).searchParams.get("path");
+          return new Response(filePath === "manifest.json" ? manifest : weights, { status: 200 });
+        }
+        return lineupCatalogFetch(input, init);
+      },
+      spawn: fakeExitSpawn((_command, _args, options) => {
+        baseUrl = String(options.env.ANTHROPIC_BASE_URL);
+      }),
+    });
+    expect(code).toBe(0);
+    expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const errorText = await streamText(stderr);
+    expect(errorText).toContain("Local auto mode: downloading model v6-download");
+    expect(errorText).toContain("100%");
+    expect(await fs.readFile(
+      path.join(home, ".cache", "zro", "classifier", "v6-download", "model", "weights.bin"),
+    )).toEqual(weights);
   });
 });
 

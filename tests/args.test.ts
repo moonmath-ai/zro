@@ -151,6 +151,15 @@ describe("the direct command language", () => {
     });
   });
 
+  it("parses the local auto mode opt-in flag", () => {
+    expect(parseArgs(["claude", "--local-auto"])).toMatchObject({
+      command: "launch",
+      tool: "claude",
+      localAuto: true,
+    });
+    expect(parseArgs(["claude"])).not.toHaveProperty("localAuto");
+  });
+
   it("returns a useful error for an unknown tool", () => {
     expect(() => parseArgs(["cursor"])).toThrow('Unknown command "cursor"');
   });
@@ -220,6 +229,7 @@ describe("E2EE arguments and proxy command", () => {
   it("parses --no-web-search on tool launch and again", () => {
     expect(parseArgs(["codex", "--no-web-search"])).toMatchObject({ command: "launch", tool: "codex", noWebSearch: true });
     expect(parseArgs(["again", "--no-web-search"])).toMatchObject({ command: "again", noWebSearch: true });
+    expect(parseArgs(["again", "--local-auto"])).toMatchObject({ command: "again", localAuto: true });
     expect(parseArgs(["codex"])).not.toHaveProperty("noWebSearch");
   });
 
