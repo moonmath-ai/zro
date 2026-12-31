@@ -318,7 +318,9 @@ async function launch(
   const tempDir = path.join(tempRoot, `session-${process.pid}-${Date.now()}`);
 
   if (request.dryRun) {
-    const dryInference = e2eeEnabled
+    // A custom gateway keeps local auto mode off, so its preview is the normal one.
+    const localAuto = request.localAuto === true && !isCustomInferenceRoot(inference.root, env);
+    const dryInference = e2eeEnabled || localAuto
       ? { root: "http://127.0.0.1:0", baseUrl: "http://127.0.0.1:0/v1" }
       : inference;
     let plan: LaunchPlan;
@@ -330,6 +332,7 @@ async function launch(
         inferenceBaseUrl: dryInference.baseUrl,
         mcpUrl,
         ...(e2eeEnabled ? { e2ee: true } : {}),
+        ...(localAuto ? { localAuto: true } : {}),
         env,
         model,
         models: launchModels,

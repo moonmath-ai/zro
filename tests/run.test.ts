@@ -1284,6 +1284,34 @@ describe("local auto mode launch integration", () => {
     expect(await streamText(stderr)).toContain("Local auto mode is available on paid plans");
   });
 
+  it.each([
+    ["the local proxy and its own settings", [], "http://127.0.0.1:0", ["local-auto"]],
+    ["the normal launch with a custom gateway", ["--inference-url", "https://gateway.example"], "https://gateway.example", []],
+  ])("previews %s without starting anything", async (_what, extra, baseUrl, folder) => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-preview-"));
+    const stdout = new PassThrough();
+    const requested: string[] = [];
+    const code = await run(["claude", "--local-auto", ...extra, "-m", "kimi-k3", "--dry-run", "--json"], {
+      ...io(home, stdout),
+      platform: "darwin",
+      arch: "arm64",
+      systemVersion: "15.0",
+      spawnPiped: (() => { throw new Error("a preview must not start the model"); }) as never,
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: async (input) => {
+        requested.push(String(input));
+        return String(input) === "https://gateway.example/v1/models"
+          ? Response.json({ data: [{ id: "zro/kimi-k3" }] })
+          : Response.json(TEST_CATALOG_RESPONSE);
+      },
+    });
+    const preview = await streamText(stdout);
+    expect(code).toBe(0);
+    expect(preview).toContain(JSON.stringify(baseUrl));
+    expect(preview).toContain(JSON.stringify(path.join(home, ".cache", "zro", "claude", ...folder, "settings.json")));
+    expect(requested.filter((url) => url.includes("/api/cli/classifier"))).toEqual([]);
+  });
+
   it("never sends a custom gateway's key to Zro for the paid-plan check", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-gateway-"));
     const stderr = new PassThrough();
