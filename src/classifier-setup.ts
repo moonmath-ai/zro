@@ -58,7 +58,7 @@ export interface PlatformInfo {
   env: NodeJS.ProcessEnv;
 }
 
-export interface PrepareLocalJudgeOptions {
+export interface PrepareLocalAutoOptions {
   root: string;
   apiKey: string;
   platformInfo: PlatformInfo;
@@ -69,7 +69,7 @@ export interface PrepareLocalJudgeOptions {
   onProgress?: (line: string) => void;
 }
 
-export interface PreparedLocalJudge {
+export interface PreparedLocalAuto {
   directory: string;
   python?: string;
 }
@@ -115,7 +115,7 @@ function parseGrant(value: unknown, platform: string): ClassifierGrant {
       !SAFE_NAME.test(value.version) || value.version.toLowerCase() === RUNTIME_DIR ||
       value.platform !== platform ||
       !isRecord(value.runtime) || !Array.isArray(value.files)) {
-    throw new ClassifierSetupError("invalid_grant", "The local judge manifest is invalid.");
+    throw new ClassifierSetupError("invalid_grant", "The local auto mode manifest is invalid.");
   }
   const runtime = value.runtime;
   const uv = runtime.uv;
@@ -126,13 +126,13 @@ function parseGrant(value: unknown, platform: string): ClassifierGrant {
       (runtime.extraIndexUrl !== undefined &&
         (typeof runtime.extraIndexUrl !== "string" || !/^https:\/\//.test(runtime.extraIndexUrl))) ||
       !isRecord(uv) || !isRecord(uv.urls)) {
-    throw new ClassifierSetupError("invalid_grant", "The local judge runtime manifest is invalid.");
+    throw new ClassifierSetupError("invalid_grant", "The local auto mode runtime manifest is invalid.");
   }
   const urls: Record<string, { url: string; sha256: string }> = {};
   for (const [key, entry] of Object.entries(uv.urls)) {
     if (!isRecord(entry) || typeof entry.url !== "string" || !/^https:\/\//.test(entry.url) ||
         typeof entry.sha256 !== "string" || !SHA256.test(entry.sha256)) {
-      throw new ClassifierSetupError("invalid_grant", "The local judge runtime download is invalid.");
+      throw new ClassifierSetupError("invalid_grant", "The local auto mode runtime download is invalid.");
     }
     urls[key] = { url: entry.url, sha256: entry.sha256 };
   }
@@ -141,12 +141,12 @@ function parseGrant(value: unknown, platform: string): ClassifierGrant {
     if (!isRecord(item) || !safeRelativePath(item.path) ||
         typeof item.size !== "number" || !Number.isInteger(item.size) || item.size < 0 ||
         typeof item.sha256 !== "string" || !SHA256.test(item.sha256)) {
-      throw new ClassifierSetupError("invalid_grant", "The local judge file list is invalid.");
+      throw new ClassifierSetupError("invalid_grant", "The local auto mode file list is invalid.");
     }
     files.push({ path: item.path, size: item.size, sha256: item.sha256 });
   }
   if (!files.some((file) => file.path === "manifest.json")) {
-    throw new ClassifierSetupError("invalid_grant", "The local judge manifest is missing its model manifest.");
+    throw new ClassifierSetupError("invalid_grant", "The local auto mode manifest is missing its model manifest.");
   }
   return {
     version: value.version,
@@ -189,17 +189,17 @@ export async function fetchClassifierGrant(options: {
       // Use the default access error.
     }
     if (code === "paid_plan_required") {
-      throw new ClassifierSetupError("paid_plan_required", "Local judge is available on paid plans.");
+      throw new ClassifierSetupError("paid_plan_required", "Local auto mode is available on paid plans.");
     }
-    throw new ClassifierSetupError(code, "Local judge is not available for this account.");
+    throw new ClassifierSetupError(code, "Local auto mode is not available for this account.");
   }
   if (response.status === 404) {
     await response.body?.cancel().catch(() => undefined);
-    throw new ClassifierSetupError("unsupported_platform", "No local judge model is available for this platform.");
+    throw new ClassifierSetupError("unsupported_platform", "No local auto mode model is available for this platform.");
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    throw new ClassifierSetupError("unavailable", `Local judge manifest request failed (HTTP ${response.status}).`);
+    throw new ClassifierSetupError("unavailable", `Local auto mode manifest request failed (HTTP ${response.status}).`);
   }
   return parseGrant(await response.json(), options.platform);
 }
@@ -259,12 +259,12 @@ async function downloadToFile(options: {
     await response.body?.cancel().catch(() => undefined);
     throw new ClassifierSetupError(
       response.status === 401 ? "login_required" : "access_denied",
-      "Local judge download was denied.",
+      "Local auto mode download was denied.",
     );
   }
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => undefined);
-    throw new ClassifierSetupError("unavailable", `Local judge download failed (HTTP ${response.status}).`);
+    throw new ClassifierSetupError("unavailable", `Local auto mode download failed (HTTP ${response.status}).`);
   }
   await fs.mkdir(path.dirname(options.dest), { recursive: true });
   const handle = await fs.open(options.dest, "w");
@@ -288,7 +288,7 @@ async function downloadToFile(options: {
   await handle.close();
   if ((options.expectedSize !== undefined && total !== options.expectedSize) ||
       hash.digest("hex") !== options.expectedSha256) {
-    throw new ClassifierSetupError("checksum_mismatch", "The downloaded local judge file failed verification.");
+    throw new ClassifierSetupError("checksum_mismatch", "The downloaded local auto mode file failed verification.");
   }
   return total;
 }
@@ -350,7 +350,7 @@ async function acquireRuntimeLock(lockPath: string): Promise<void> {
     if (owner ? processIsAlive(owner) && age < RUNTIME_LOCK_STALE_MS : age < 5_000) break;
     await fs.rm(lockPath, { force: true });
   }
-  throw new ClassifierSetupError("setup_in_progress", "Another zro is still installing the local judge runtime.");
+  throw new ClassifierSetupError("setup_in_progress", "Another zro is still installing the local auto mode runtime.");
 }
 
 async function ensureArtifact(
@@ -370,7 +370,7 @@ async function ensureArtifact(
   const root = options.root.replace(/\/+$/, "");
   const totalSize = grant.files.reduce((total, file) => total + file.size, 0);
   const tempDir = path.join(baseDir, `.download-${grant.version}-${process.pid}-${Date.now()}`);
-  options.onProgress(`Local judge: downloading model ${grant.version} (${formatBytes(totalSize)})...`);
+  options.onProgress(`Local auto mode: downloading model ${grant.version} (${formatBytes(totalSize)})...`);
   let downloaded = 0;
   let lastPercent = -1;
   let lastReport = 0;
@@ -391,7 +391,7 @@ async function ensureArtifact(
     for (const file of grant.files) {
       const destination = path.resolve(tempDir, file.path);
       if (!destination.startsWith(`${path.resolve(tempDir)}${path.sep}`)) {
-        throw new ClassifierSetupError("invalid_grant", "The local judge file path is invalid.");
+        throw new ClassifierSetupError("invalid_grant", "The local auto mode file path is invalid.");
       }
       const url = `${root}/api/cli/classifier/file?platform=${encodeURIComponent(grant.platform)}` +
         `&path=${encodeURIComponent(file.path)}`;
@@ -485,7 +485,7 @@ async function ensureRuntime(options: {
 }): Promise<string> {
   const archive = options.runtime.uv.urls[options.platform];
   if (!archive) {
-    throw new ClassifierSetupError("unsupported_platform", "No local judge runtime is available for this platform.");
+    throw new ClassifierSetupError("unsupported_platform", "No local auto mode runtime is available for this platform.");
   }
   const runtimeDir = path.join(options.baseDir, RUNTIME_DIR, `${options.runtime.id}-${options.platform}`);
   const venvDir = path.join(runtimeDir, "venv");
@@ -519,7 +519,7 @@ async function installRuntime(options: {
   pythonPath: string;
 }): Promise<void> {
   const { archive, runtimeDir, venvDir, pythonPath } = options;
-  options.onProgress("Local judge: installing runtime (first run only; this can take a few minutes)...");
+  options.onProgress("Local auto mode: installing runtime (first run only; this can take a few minutes)...");
   await fs.rm(runtimeDir, { recursive: true, force: true });
   await fs.mkdir(runtimeDir, { recursive: true });
   const started = Date.now();
@@ -552,12 +552,12 @@ async function installRuntime(options: {
       { cwd: runtimeDir },
     );
     if (tar.code !== 0) {
-      throw new ClassifierSetupError("runtime_install_failed", `Could not unpack the local judge runtime: ${tar.stderr.trim()}`);
+      throw new ClassifierSetupError("runtime_install_failed", `Could not unpack the local auto mode runtime: ${tar.stderr.trim()}`);
     }
     const executableNames = new Set(options.platform.startsWith("win32") ? ["uv.exe"] : ["uv"]);
     const found = await findExecutable(extractDir, executableNames);
     if (!found) {
-      throw new ClassifierSetupError("runtime_install_failed", "The local judge runtime archive did not contain uv.");
+      throw new ClassifierSetupError("runtime_install_failed", "The local auto mode runtime archive did not contain uv.");
     }
     const uvDir = path.join(runtimeDir, "bin");
     await fs.mkdir(uvDir, { recursive: true });
@@ -579,7 +579,7 @@ async function installRuntime(options: {
       { cwd: runtimeDir, env: uvEnv },
     );
     if (venv.code !== 0) {
-      throw new ClassifierSetupError("runtime_install_failed", `Could not create the local judge runtime: ${venv.stderr.trim()}`);
+      throw new ClassifierSetupError("runtime_install_failed", `Could not create the local auto mode runtime: ${venv.stderr.trim()}`);
     }
     const install = await runCommand(
       options.spawnPiped,
@@ -598,7 +598,7 @@ async function installRuntime(options: {
       { cwd: runtimeDir, env: uvEnv },
     );
     if (install.code !== 0) {
-      throw new ClassifierSetupError("runtime_install_failed", `Could not install the local judge dependencies: ${install.stderr.trim()}`);
+      throw new ClassifierSetupError("runtime_install_failed", `Could not install the local auto mode dependencies: ${install.stderr.trim()}`);
     }
     // --no-deps installs only what the index lists, so make sure the list is complete.
     const check = await runCommand(
@@ -608,10 +608,10 @@ async function installRuntime(options: {
       { cwd: runtimeDir, env: uvEnv },
     );
     if (check.code !== 0) {
-      throw new ClassifierSetupError("runtime_install_failed", `The local judge package list is incomplete: ${check.stderr.trim()}`);
+      throw new ClassifierSetupError("runtime_install_failed", `The local auto mode package list is incomplete: ${check.stderr.trim()}`);
     }
     await fs.access(pythonPath).catch(() => {
-      throw new ClassifierSetupError("runtime_install_failed", "The local judge runtime is missing its Python.");
+      throw new ClassifierSetupError("runtime_install_failed", "The local auto mode runtime is missing its Python.");
     });
     await fs.writeFile(path.join(runtimeDir, ".complete"), JSON.stringify({
       runtime: options.runtime.id,
@@ -631,7 +631,7 @@ async function installRuntime(options: {
   }
 }
 
-export async function prepareLocalJudge(options: PrepareLocalJudgeOptions): Promise<PreparedLocalJudge> {
+export async function prepareLocalAuto(options: PrepareLocalAutoOptions): Promise<PreparedLocalAuto> {
   const platform = await resolveClassifierPlatform(options.platformInfo);
   if (!platform) {
     throw new ClassifierSetupError("unsupported_platform", "No supported local GPU was found.");

@@ -48,7 +48,7 @@ import {
   startLocalClassifier,
   type LocalClassifier,
 } from "./classifier.js";
-import { ClassifierSetupError, prepareLocalJudge } from "./classifier-setup.js";
+import { ClassifierSetupError, prepareLocalAuto } from "./classifier-setup.js";
 import { startJudgeProxy, type RunningJudgeProxy } from "./judge-proxy.js";
 import {
   isCustomInferenceRoot,
@@ -176,12 +176,12 @@ async function launch(
   env: NodeJS.ProcessEnv,
   colors: ReturnType<typeof theme>
 ): Promise<number> {
-  if (request.localJudge && request.tool !== "claude") {
-    io.stderr.write("--local-judge is only supported for claude.\n");
+  if (request.localAuto && request.tool !== "claude") {
+    io.stderr.write("--local-auto is only supported for claude.\n");
     return 1;
   }
-  if (request.localJudge && (request.e2ee === true || env.ZRO_E2EE === "1")) {
-    io.stderr.write("--local-judge cannot be combined with --e2ee.\n");
+  if (request.localAuto && (request.e2ee === true || env.ZRO_E2EE === "1")) {
+    io.stderr.write("--local-auto cannot be combined with --e2ee.\n");
     return 1;
   }
   let inference: ReturnType<typeof resolveInference>;
@@ -358,7 +358,7 @@ async function launch(
   }
 
   let e2eeProxy: RunningE2eeProxy | undefined;
-  let localJudgeProxy: RunningJudgeProxy | undefined;
+  let localAutoProxy: RunningJudgeProxy | undefined;
   let classifier: LocalClassifier | undefined;
   try {
     if (e2eeEnabled && e2eeRootPubkey) {
@@ -374,13 +374,13 @@ async function launch(
       }
     }
 
-    if (request.localJudge) {
+    if (request.localAuto) {
       try {
         // A custom gateway has its own keys; the paid-plan check would send this one to Zro.
         if (isCustomInferenceRoot(inference.root, env)) {
           throw new ClassifierSetupError("custom_gateway");
         }
-        const prepared = await prepareLocalJudge({
+        const prepared = await prepareLocalAuto({
           root: resolveControlPlaneRoot(env),
           apiKey: key.apiKey,
           platformInfo: {
@@ -410,14 +410,14 @@ async function launch(
             : undefined,
         });
         const slowStart = setTimeout(() => {
-          io.stderr.write("Local judge: loading the model (the first run can take a minute)...\n");
+          io.stderr.write("Local auto mode: loading the model (the first run can take a minute)...\n");
         }, 3_000);
         try {
           await classifier.waitReady();
         } finally {
           clearTimeout(slowStart);
         }
-        localJudgeProxy = await startJudgeProxy({
+        localAutoProxy = await startJudgeProxy({
           upstream: inference.root,
           classifier,
           fetch: io.fetch,
@@ -425,19 +425,19 @@ async function launch(
       } catch (error) {
         await classifier?.close().catch(() => undefined);
         classifier = undefined;
-        localJudgeProxy = undefined;
+        localAutoProxy = undefined;
         if (error instanceof ClassifierSetupError && error.code === "paid_plan_required") {
-          io.stderr.write("Local judge is available on paid plans. Tool calls go to DeepSeek.\n");
+          io.stderr.write("Local auto mode is available on paid plans. Tool calls go to DeepSeek.\n");
         } else if (error instanceof ClassifierSetupError && error.code === "custom_gateway") {
-          io.stderr.write("Local judge is not available with a custom inference URL. The gateway judges tool calls.\n");
+          io.stderr.write("Local auto mode is not available with a custom inference URL. The gateway judges tool calls.\n");
         } else {
-          io.stderr.write(`Local judge unavailable: ${messageOf(error).replace(/\.$/, "")}. Tool calls go to DeepSeek.\n`);
+          io.stderr.write(`Local auto mode unavailable: ${messageOf(error).replace(/\.$/, "")}. Tool calls go to DeepSeek.\n`);
         }
       }
     }
 
-    const activeInference = localJudgeProxy
-      ? { root: localJudgeProxy.root, baseUrl: localJudgeProxy.baseUrl }
+    const activeInference = localAutoProxy
+      ? { root: localAutoProxy.root, baseUrl: localAutoProxy.baseUrl }
       : e2eeProxy
         ? { root: e2eeProxy.root, baseUrl: e2eeProxy.baseUrl }
         : inference;
@@ -451,7 +451,7 @@ async function launch(
         inferenceBaseUrl: activeInference.baseUrl,
         mcpUrl,
         ...(e2eeEnabled ? { e2ee: true } : {}),
-        ...(localJudgeProxy ? { localJudge: true } : {}),
+        ...(localAutoProxy ? { localAuto: true } : {}),
         env,
         model,
         models: launchModels,
@@ -482,8 +482,8 @@ async function launch(
     }
     if (request.output === "human" && isTty(io.stdout)) {
       const e2eeBadge = e2eeProxy ? `  ${colors.good(`E2EE (${e2eeProxy.kid})`)}` : "";
-      const judgeBadge = localJudgeProxy && classifier
-        ? `  ${colors.good(`Local judge (${classifier.backend})`)}`
+      const judgeBadge = localAutoProxy && classifier
+        ? `  ${colors.good(`Local auto mode (${classifier.backend})`)}`
         : "";
       io.stdout.write(
         `${colors.accent("◆")} ${colors.strong(describeTool(request.tool).name)}  ` +
@@ -500,7 +500,7 @@ async function launch(
       return 1;
     }
   } finally {
-    await localJudgeProxy?.close().catch(() => {});
+    await localAutoProxy?.close().catch(() => {});
     await classifier?.close().catch(() => {});
     await e2eeProxy?.close().catch(() => {});
     await removeSessionDir(tempDir, io);

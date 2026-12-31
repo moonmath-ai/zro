@@ -168,29 +168,29 @@ listens on `127.0.0.1` by default. Use `--host` only on a network you trust, sin
 can reach it can send requests with their own key. `--inference-url` and `--e2ee-root-pubkey`
 (or `ZRO_E2EE_ROOT_PUBKEY`) point it at another deployment, for example staging.
 
-### Local auto-mode judge (paid plans, opt-in)
+### Local auto mode (paid plans, opt-in)
 
 Claude Code's auto-mode tool-call reviews can run locally on your machine instead of through
 the gateway classifier:
 
 ```bash
-zro claude --local-judge
+zro claude --local-auto
 ```
 
-- **Opt-in only.** Without `--local-judge`, behavior is unchanged. It is supported only for
+- **Opt-in only.** Without `--local-auto`, behavior is unchanged. It is supported only for
   Claude Code and cannot be combined with `--e2ee`.
-- **Paid plans only.** Each `--local-judge` launch checks the signed-in account with Zro
+- **Paid plans only.** Each `--local-auto` launch checks the signed-in account with Zro
   before using or downloading the model. Free accounts, accounts without a paid
   subscription, and custom `--inference-url` gateways keep using the gateway judge.
 - **First-run setup.** On first use, zro verifies the machine has a supported GPU (Apple
   Silicon/CoreML or an NVIDIA GPU), installs an isolated runtime under
   `~/.cache/zro/classifier/runtime/`, and downloads the classifier files into
   `~/.cache/zro/classifier/<version>/`. Progress is printed to stderr; later runs reuse the
-  cache. When a new model version is released, the next `--local-judge` launch downloads it and
+  cache. When a new model version is released, the next `--local-auto` launch downloads it and
   deletes the old one. The model and runtime are not stored inside the `zro` package.
 - **Fallback.** If the machine is unsupported, setup or download fails, the model cannot load,
   or the check is denied, zro prints the reason and continues with the normal gateway judge.
-- `ZRO_CLASSIFIER_PYTHON` overrides the Python interpreter used for the local judge
+- `ZRO_CLASSIFIER_PYTHON` overrides the Python interpreter used for local auto mode
   (development only; it does not bypass the paid-plan artifact check).
 
 ---

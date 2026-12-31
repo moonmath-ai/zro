@@ -1099,7 +1099,7 @@ describe("zro experience", () => {
   });
 });
 
-describe("local judge launch integration", () => {
+describe("local auto mode launch integration", () => {
   class FakePipedChild extends EventEmitter {
     stdin = new PassThrough();
     stdout = new PassThrough();
@@ -1154,28 +1154,28 @@ describe("local judge launch integration", () => {
   }
 
   it("rejects local judging for other tools and with --e2ee", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-invalid-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-invalid-"));
     const stderrCodex = new PassThrough();
-    expect(await run(["codex", "--local-judge"], {
+    expect(await run(["codex", "--local-auto"], {
       ...io(home, new PassThrough()),
       stderr: stderrCodex,
     })).toBe(1);
-    expect(await streamText(stderrCodex)).toContain("--local-judge is only supported for claude");
+    expect(await streamText(stderrCodex)).toContain("--local-auto is only supported for claude");
 
     const stderrE2ee = new PassThrough();
-    expect(await run(["claude", "--local-judge", "--e2ee"], {
+    expect(await run(["claude", "--local-auto", "--e2ee"], {
       ...io(home, new PassThrough()),
       stderr: stderrE2ee,
     })).toBe(1);
-    expect(await streamText(stderrE2ee)).toContain("--local-judge cannot be combined with --e2ee");
+    expect(await streamText(stderrE2ee)).toContain("--local-auto cannot be combined with --e2ee");
   });
 
   it("falls back to the normal gateway path when no classifier manifest is installed", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-missing-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-missing-"));
     const stderr = new PassThrough();
     let baseUrl = "";
     let settingsPath = "";
-    const code = await run(["claude", "--local-judge"], {
+    const code = await run(["claude", "--local-auto"], {
       ...io(home, new PassThrough()),
       stderr,
       env: { ZRO_API_KEY: "sk-local-secret" },
@@ -1189,16 +1189,16 @@ describe("local judge launch integration", () => {
     expect(baseUrl).toBe(ENDPOINT_ROOT);
     expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "settings.json"));
     const errorText = await streamText(stderr);
-    expect(errorText).toContain("Local judge unavailable");
+    expect(errorText).toContain("Local auto mode unavailable");
     expect(errorText).toContain("Tool calls go to DeepSeek");
   });
 
-  it("starts a localhost judge proxy, uses the local-judge config dir, and closes the helper", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-launch-"));
+  it("starts a localhost judge proxy, uses the local-auto config dir, and closes the helper", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-launch-"));
     const { children, spawnPiped } = readyPiped();
     let baseUrl = "";
     let settingsPath = "";
-    const code = await run(["claude", "--local-judge"], {
+    const code = await run(["claude", "--local-auto"], {
       ...io(home, new PassThrough()),
       platform: "darwin",
       arch: "arm64",
@@ -1213,7 +1213,7 @@ describe("local judge launch integration", () => {
     });
     expect(code).toBe(0);
     expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "local-judge", "settings.json"));
+    expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "local-auto", "settings.json"));
     const settings = JSON.parse(await fs.readFile(settingsPath, "utf8")) as { env: { ANTHROPIC_BASE_URL: string } };
     expect(settings.env.ANTHROPIC_BASE_URL).toBe(baseUrl);
     expect(children).toHaveLength(1);
@@ -1222,7 +1222,7 @@ describe("local judge launch integration", () => {
   });
 
   it("falls back to DeepSeek when the helper cannot load a backend", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-nogpu-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-nogpu-"));
     const child = new FakePipedChild();
     const spawnPiped = (() => {
       setImmediate(() => child.stdout.write(`${JSON.stringify({ type: "error", error: "no_gpu" })}\n`));
@@ -1230,7 +1230,7 @@ describe("local judge launch integration", () => {
     }) as RunIo["spawnPiped"];
     const stderr = new PassThrough();
     let baseUrl = "";
-    const code = await run(["claude", "--local-judge"], {
+    const code = await run(["claude", "--local-auto"], {
       ...io(home, new PassThrough()),
       platform: "darwin",
       arch: "arm64",
@@ -1250,11 +1250,11 @@ describe("local judge launch integration", () => {
   });
 
   it("tells a free account that local judging requires a paid plan", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-free-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-free-"));
     const stderr = new PassThrough();
     let baseUrl = "";
     let created = false;
-    const code = await run(["claude", "--local-judge"], {
+    const code = await run(["claude", "--local-auto"], {
       ...io(home, new PassThrough()),
       platform: "darwin",
       arch: "arm64",
@@ -1264,7 +1264,7 @@ describe("local judge launch integration", () => {
       fetch: async (input, init) => {
         if (String(input).includes("/api/cli/classifier")) {
           return Response.json(
-            { error: "Local judge is available on paid plans.", code: "paid_plan_required" },
+            { error: "Local auto mode is available on paid plans.", code: "paid_plan_required" },
             { status: 403 },
           );
         }
@@ -1281,15 +1281,15 @@ describe("local judge launch integration", () => {
     expect(code).toBe(0);
     expect(created).toBe(false);
     expect(baseUrl).toBe(ENDPOINT_ROOT);
-    expect(await streamText(stderr)).toContain("Local judge is available on paid plans");
+    expect(await streamText(stderr)).toContain("Local auto mode is available on paid plans");
   });
 
   it("never sends a custom gateway's key to Zro for the paid-plan check", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-gateway-"));
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-gateway-"));
     const stderr = new PassThrough();
     const origins = new Set<string>();
     let baseUrl = "";
-    const code = await run(["claude", "--local-judge", "--inference-url", "https://gateway.example"], {
+    const code = await run(["claude", "--local-auto", "--inference-url", "https://gateway.example"], {
       ...io(home, new PassThrough()),
       platform: "darwin",
       arch: "arm64",
@@ -1311,11 +1311,11 @@ describe("local judge launch integration", () => {
     expect(code).toBe(0);
     expect(baseUrl).toBe("https://gateway.example");
     expect([...origins]).toEqual(["https://gateway.example"]);
-    expect(await streamText(stderr)).toContain("Local judge is not available with a custom inference URL");
+    expect(await streamText(stderr)).toContain("Local auto mode is not available with a custom inference URL");
   });
 
-  it("downloads the model with progress before launching the local judge", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-judge-download-"));
+  it("downloads the model with progress before launching the local auto mode", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-download-"));
     const manifest = Buffer.from(JSON.stringify({
       id: "test",
       maxTokens: 8192,
@@ -1341,7 +1341,7 @@ describe("local judge launch integration", () => {
     const stderr = new PassThrough();
     const { spawnPiped } = readyPiped();
     let baseUrl = "";
-    const code = await run(["claude", "--local-judge"], {
+    const code = await run(["claude", "--local-auto"], {
       ...io(home, new PassThrough()),
       platform: "darwin",
       arch: "arm64",
@@ -1368,7 +1368,7 @@ describe("local judge launch integration", () => {
     expect(code).toBe(0);
     expect(baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     const errorText = await streamText(stderr);
-    expect(errorText).toContain("Local judge: downloading model v6-download");
+    expect(errorText).toContain("Local auto mode: downloading model v6-download");
     expect(errorText).toContain("100%");
     expect(await fs.readFile(
       path.join(home, ".cache", "zro", "classifier", "v6-download", "model", "weights.bin"),

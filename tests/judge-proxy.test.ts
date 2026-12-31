@@ -231,7 +231,7 @@ function post(baseUrl: string, body: Record<string, unknown>, pathName = "/messa
   });
 }
 
-describe("local judge proxy", () => {
+describe("local auto mode proxy", () => {
   it("forwards byte-for-byte when there is no safeguards field", async () => {
     const sse = streamResponse();
     const classifier = new FakeClassifier(DEFAULT_MANIFEST);

@@ -77,7 +77,7 @@ export async function startJudgeProxy(options: StartJudgeProxyOptions): Promise<
       if (!res.headersSent) {
         sendJson(res, 502, {
           error: {
-            message: `Local judge proxy error: ${error instanceof Error ? error.name : "Error"}`,
+            message: `Local auto mode proxy error: ${error instanceof Error ? error.name : "Error"}`,
             type: "judge_proxy_error",
           },
         });

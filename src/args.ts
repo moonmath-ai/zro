@@ -92,7 +92,7 @@ interface ParsedOptions {
   inferenceUrl?: string;
   e2ee?: boolean;
   e2eeRootPubkey?: string;
-  localJudge?: boolean;
+  localAuto?: boolean;
   noWebSearch?: boolean;
   dryRun: boolean;
   install?: boolean;
@@ -158,8 +158,8 @@ function parseOptions(argv: string[], allowPassthrough: boolean): ParsedOptions 
       result.e2ee = true;
       continue;
     }
-    if (value === "--local-judge") {
-      result.localJudge = true;
+    if (value === "--local-auto") {
+      result.localAuto = true;
       continue;
     }
     if (value === "--no-web-search") {

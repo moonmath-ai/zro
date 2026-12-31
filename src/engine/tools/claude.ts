@@ -15,13 +15,13 @@ export const claudeTool: ToolModule = {
   id: "claude",
   label: "Claude Code",
   async launch(ctx) {
-    // E2EE and local-judge launches point at a per-launch loopback proxy. Their own subdir keeps
+    // E2EE and local-auto launches point at a per-launch loopback proxy. Their own subdir keeps
     // a plain launch from redirecting respawned workers of those sessions to the gateway (and
     // the reverse); once the proxy is gone those workers fail closed on the dead port.
     const configDir = ctx.e2ee
       ? path.join(claudeConfigDir(ctx.homeDir, ctx.env), "e2ee")
-      : ctx.localJudge
-        ? path.join(claudeConfigDir(ctx.homeDir, ctx.env), "local-judge")
+      : ctx.localAuto
+        ? path.join(claudeConfigDir(ctx.homeDir, ctx.env), "local-auto")
         : claudeConfigDir(ctx.homeDir, ctx.env);
     const mcpConfigPath = path.join(configDir, "mcp.json");
     const settingsPath = path.join(configDir, "settings.json");

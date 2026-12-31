@@ -10,7 +10,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
   ClassifierSetupError,
-  prepareLocalJudge,
+  prepareLocalAuto,
   resolveClassifierPlatform,
 } from "../src/classifier-setup.js";
 import type { PipedSpawn } from "../src/types.js";
@@ -81,7 +81,7 @@ function grantResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("local judge platform detection", () => {
+describe("local auto mode platform detection", () => {
   it("accepts Apple Silicon on macOS 15+ and rejects older macOS", async () => {
     const base = { platform: "darwin" as const, arch: "arm64", env: {} };
     expect(await resolveClassifierPlatform({ ...base, systemVersion: "15.0" })).toBe("darwin-arm64");
@@ -99,7 +99,7 @@ describe("local judge platform detection", () => {
   });
 });
 
-describe("local judge first-run setup", () => {
+describe("local auto mode first-run setup", () => {
   async function setupWorld(options: { paid?: boolean; files?: Record<string, Buffer>; onFetch?: (url: string) => void } = {}) {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-judge-setup-"));
     const files = options.files ?? {
@@ -120,7 +120,7 @@ describe("local judge first-run setup", () => {
       if (url.includes("/api/cli/classifier?")) {
         if (options.paid === false) {
           return Response.json(
-            { error: "Local judge is available on paid plans.", code: "paid_plan_required" },
+            { error: "Local auto mode is available on paid plans.", code: "paid_plan_required" },
             { status: 403 },
           );
         }
@@ -161,7 +161,7 @@ describe("local judge first-run setup", () => {
     const env = { PATH: world.home, SystemRoot: "D:\\Windows" };
     const runtime = fakeRuntimeSpawn();
 
-    const prepared = await prepareLocalJudge({
+    const prepared = await prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: { platform: "win32", arch: "x64", env },
@@ -184,7 +184,7 @@ describe("local judge first-run setup", () => {
     const world = await setupWorld();
     const runtime = fakeRuntimeSpawn();
     const progress: string[] = [];
-    const prepared = await prepareLocalJudge({
+    const prepared = await prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -213,7 +213,7 @@ describe("local judge first-run setup", () => {
 
     const secondFetch: string[] = [];
     let spawnCalls = 0;
-    const preparedAgain = await prepareLocalJudge({
+    const preparedAgain = await prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -257,7 +257,7 @@ describe("local judge first-run setup", () => {
       await fs.writeFile(file, "keep");
     }
     Object.assign(world.grant, change, { runtime: { ...world.grant.runtime, ...change.runtime } });
-    await expect(prepareLocalJudge({
+    await expect(prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -278,7 +278,7 @@ describe("local judge first-run setup", () => {
     const active = path.join(baseDir, `.download-v5-${process.pid}-1`);
     for (const directory of [abandoned, active, path.dirname(lock)]) await fs.mkdir(directory, { recursive: true });
     const runtime = fakeRuntimeSpawn();
-    const prepare = () => prepareLocalJudge({
+    const prepare = () => prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -304,7 +304,7 @@ describe("local judge first-run setup", () => {
   describe("over the network", () => {
     async function withServer(
       file: (req: http.IncomingMessage, res: http.ServerResponse, body: Buffer) => void,
-      test: (prepare: () => ReturnType<typeof prepareLocalJudge>, baseDir: string) => Promise<void>,
+      test: (prepare: () => ReturnType<typeof prepareLocalAuto>, baseDir: string) => Promise<void>,
     ) {
       const world = await setupWorld();
       const files: Record<string, Buffer> = { "manifest.json": MANIFEST_FILE, "model/weights.bin": WEIGHTS_FILE };
@@ -317,7 +317,7 @@ describe("local judge first-run setup", () => {
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       try {
-        await test(() => prepareLocalJudge({
+        await test(() => prepareLocalAuto({
           root: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
           apiKey: "sk-paid",
           platformInfo: platformInfo({}),
@@ -383,7 +383,7 @@ describe("local judge first-run setup", () => {
 
   it("does not keep a runtime whose package list is missing a dependency", async () => {
     const world = await setupWorld();
-    await expect(prepareLocalJudge({
+    await expect(prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -400,7 +400,7 @@ describe("local judge first-run setup", () => {
     const world = await setupWorld();
     const baseDir = path.join(world.home, ".cache", "zro", "classifier");
     const runtime = fakeRuntimeSpawn();
-    const prepare = () => prepareLocalJudge({
+    const prepare = () => prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -429,7 +429,7 @@ describe("local judge first-run setup", () => {
 
   it("skips runtime installation when an explicit Python is configured", async () => {
     const world = await setupWorld();
-    const prepared = await prepareLocalJudge({
+    const prepared = await prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
@@ -446,7 +446,7 @@ describe("local judge first-run setup", () => {
 
   it("reports paid-plan denial and rejects a corrupt download", async () => {
     const free = await setupWorld({ paid: false });
-    await expect(prepareLocalJudge({
+    await expect(prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-free",
       platformInfo: platformInfo({}),
@@ -458,7 +458,7 @@ describe("local judge first-run setup", () => {
     const corrupt = await setupWorld({ files: { "manifest.json": MANIFEST_FILE, "model/weights.bin": Buffer.from("tampered") } });
     corrupt.grant.files[1]!.sha256 = sha256(WEIGHTS_FILE);
     corrupt.grant.files[1]!.size = WEIGHTS_FILE.length;
-    await expect(prepareLocalJudge({
+    await expect(prepareLocalAuto({
       root: "https://control.test",
       apiKey: "sk-paid",
       platformInfo: platformInfo({}),
