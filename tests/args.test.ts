@@ -229,6 +229,7 @@ describe("E2EE arguments and proxy command", () => {
   it("parses --no-web-search on tool launch and again", () => {
     expect(parseArgs(["codex", "--no-web-search"])).toMatchObject({ command: "launch", tool: "codex", noWebSearch: true });
     expect(parseArgs(["again", "--no-web-search"])).toMatchObject({ command: "again", noWebSearch: true });
+    expect(parseArgs(["again", "--local-auto"])).toMatchObject({ command: "again", localAuto: true });
     expect(parseArgs(["codex"])).not.toHaveProperty("noWebSearch");
   });
 

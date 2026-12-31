@@ -164,6 +164,7 @@ export async function run(argv: string[], io: RunIo = defaultIo()): Promise<numb
       ...(request.e2ee ? { e2ee: true } : {}),
       ...(request.e2eeRootPubkey !== undefined ? { e2eeRootPubkey: request.e2eeRootPubkey } : {}),
       ...(request.noWebSearch ? { noWebSearch: true } : {}),
+      ...(request.localAuto ? { localAuto: true } : {}),
     };
   }
 
@@ -430,11 +431,11 @@ async function launch(
         classifier = undefined;
         localAutoProxy = undefined;
         if (error instanceof ClassifierSetupError && error.code === "paid_plan_required") {
-          io.stderr.write("Local auto mode is available on paid plans. Tool calls go to DeepSeek.\n");
+          io.stderr.write("Local auto mode is available on paid plans. The gateway judges tool calls.\n");
         } else if (error instanceof ClassifierSetupError && error.code === "custom_gateway") {
-          io.stderr.write("Local auto mode is not available with a custom inference URL. The gateway judges tool calls.\n");
+          io.stderr.write("Local auto mode is not available with a custom inference URL. That gateway judges tool calls.\n");
         } else {
-          io.stderr.write(`Local auto mode unavailable: ${messageOf(error).replace(/\.$/, "")}. Tool calls go to DeepSeek.\n`);
+          io.stderr.write(`Local auto mode unavailable: ${messageOf(error).replace(/\.$/, "")}. The gateway judges tool calls.\n`);
         }
       }
     }

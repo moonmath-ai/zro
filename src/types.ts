@@ -35,6 +35,7 @@ export type CliRequest =
       inferenceUrl?: string;
       e2ee?: boolean;
       e2eeRootPubkey?: string;
+      localAuto?: boolean;
       noWebSearch?: boolean;
     }
   | {

@@ -1190,7 +1190,7 @@ describe("local auto mode launch integration", () => {
     expect(settingsPath).toBe(path.join(home, ".cache", "zro", "claude", "settings.json"));
     const errorText = await streamText(stderr);
     expect(errorText).toContain("Local auto mode unavailable");
-    expect(errorText).toContain("Tool calls go to DeepSeek");
+    expect(errorText).toContain("The gateway judges tool calls");
   });
 
   it("starts a localhost judge proxy, uses the local-auto config dir, and closes the helper", async () => {
@@ -1221,7 +1221,7 @@ describe("local auto mode launch integration", () => {
     await expect(fetch(`${baseUrl}/v1/models`)).rejects.toThrow();
   });
 
-  it("falls back to DeepSeek when the helper cannot load a backend", async () => {
+  it("falls back to the gateway judge when the helper cannot load a backend", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-nogpu-"));
     const child = new FakePipedChild();
     const spawnPiped = (() => {
@@ -1282,6 +1282,23 @@ describe("local auto mode launch integration", () => {
     expect(created).toBe(false);
     expect(baseUrl).toBe(ENDPOINT_ROOT);
     expect(await streamText(stderr)).toContain("Local auto mode is available on paid plans");
+  });
+
+  it("keeps --local-auto when reopening the last session", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "zro-local-auto-again-"));
+    await fs.mkdir(path.join(home, ".config", "zro"), { recursive: true });
+    await fs.writeFile(
+      path.join(home, ".config", "zro", "preferences.json"),
+      JSON.stringify({ lastTool: "claude", lastModel: "kimi-k3" }),
+    );
+    const stdout = new PassThrough();
+    const code = await run(["again", "--local-auto", "--dry-run", "--json"], {
+      ...io(home, stdout),
+      env: { ZRO_API_KEY: "sk-local-secret" },
+      fetch: async () => Response.json(TEST_CATALOG_RESPONSE),
+    });
+    expect(code).toBe(0);
+    expect(await streamText(stdout)).toContain(path.join("claude", "local-auto", "settings.json").replaceAll("\\", "\\\\"));
   });
 
   it.each([

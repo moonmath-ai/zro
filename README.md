@@ -183,10 +183,10 @@ zro claude --local-auto
   before using or downloading the model. Free accounts, accounts without a paid
   subscription, and custom `--inference-url` gateways keep using the gateway judge.
 - **First-run setup.** On first use, zro verifies the machine has a supported GPU (Apple
-  Silicon/CoreML or an NVIDIA GPU), installs an isolated runtime under
+  Silicon on macOS 15 or later, or an NVIDIA GPU on x64 Linux or Windows), installs an isolated runtime under
   `~/.cache/zro/classifier/runtime/`, and downloads the classifier files into
   `~/.cache/zro/classifier/<version>/`. Progress is printed to stderr; later runs reuse the
-  cache. When a new model version is released, the next `--local-auto` launch downloads it and
+  cache. If `XDG_CACHE_HOME` is set, it replaces `~/.cache`. When a new model version is released, the next `--local-auto` launch downloads it and
   deletes the old one. The model and runtime are not stored inside the `zro` package.
 - **Fallback.** If the machine is unsupported, setup or download fails, the model cannot load,
   or the check is denied, zro prints the reason and continues with the normal gateway judge.

@@ -63,6 +63,7 @@ export function parseArgs(argv: string[]): CliRequest {
       ...endpointOptions(parsed),
       ...e2eeOptions(parsed),
       ...(parsed.noWebSearch ? { noWebSearch: true } : {}),
+      ...(parsed.localAuto ? { localAuto: true } : {}),
     };
   }
   if (command === "feedback") {
