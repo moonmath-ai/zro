@@ -157,7 +157,7 @@ describe("local judge first-run setup", () => {
       extraIndexUrl: "https://download.pytorch.org/whl/cu128",
       uv: { urls: { "win32-x64-cuda": { url: uv, sha256: sha256(UV_FILE) } } },
     } as never;
-    await fs.writeFile(path.join(world.home, "nvidia-smi.exe"), "");
+    await fs.writeFile(path.join(world.home, "nvidia-smi.EXE"), "");
     const env = { PATH: world.home, SystemRoot: "D:\\Windows" };
     const runtime = fakeRuntimeSpawn();
 
